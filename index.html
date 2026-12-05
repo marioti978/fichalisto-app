@@ -101,9 +101,7 @@
     const f = document.createElement('iframe');
     f.title = 'Fichar';
     f.allow = 'clipboard-write; geolocation *';   // la ubicación solo se pide si la empresa la ha activado; «*» porque Google sirve la página desde otro dominio suyo
-    // ?l=<código>: se ha abierto desde la placa o el cartel de un lugar de trabajo
-    const lugar = /^l[0-9a-f]{8}$/.test(q.get('l') || '') ? '&l=' + q.get('l') : '';
-    f.src = 'https://script.google.com/macros/s/' + datos.s + '/exec?t=' + datos.t + lugar;
+    f.src = 'https://script.google.com/macros/s/' + datos.s + '/exec?t=' + datos.t;
     document.body.appendChild(f);
     // queda detrás de la página de Google: solo se ve si esta no llega a cargarse
     document.getElementById('directo').href = f.src;
