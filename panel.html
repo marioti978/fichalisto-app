@@ -86,6 +86,17 @@
   .aviso-t { font-weight:600; }
   .acciones { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; align-items:center; }
   .acciones input { flex:1; min-width:180px; }
+  .enl { display:flex; align-items:center; gap:14px; flex-wrap:wrap; background:var(--carta); border:1px solid var(--linea); border-radius:14px; padding:14px 16px; margin-bottom:10px; }
+  .enl .ini { flex:none; width:42px; height:42px; border-radius:50%; background:var(--azulClaro); color:var(--azul); font-weight:700; display:flex; align-items:center; justify-content:center; }
+  .enl .quien { flex:1 1 220px; min-width:0; }
+  .enl .quien b { display:block; }
+  .enl code { display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px; padding:2px 8px; border-radius:8px;
+              background:var(--fondo); color:var(--suave); font-size:.78rem; }
+  .enl .btns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .enl button.b.pri { min-width:140px; }
+  .enl button.b.suelto { border-color:transparent; background:none; color:var(--rojo); font-size:.85rem; padding:8px 10px; }
+  .enl button.b.suelto:hover { text-decoration:underline; border-color:transparent; }
+  @media (max-width:640px) { .enl .btns { width:100%; } .enl .btns .b { flex:1; } }
   .cargando { color:var(--suave); padding:30px 0; text-align:center; }
   @media (max-width:640px) { main { padding:14px 12px 50px; } .barra { padding:12px 12px 0; } th, td { padding:9px 10px; } }
   @media print {
@@ -365,13 +376,14 @@
 
   // ───── Enlaces de los trabajadores (solo empresa) ─────
   // Son para MANDAR a cada trabajador, no para entrar desde la empresa: el enlace no se muestra entero ni es pulsable;
-  // se copia con un botón y abrirlo exige confirmar (quien lo abre ficha como esa persona).
+  // se copia uno a uno con su botón y abrirlo exige confirmar (quien lo abre ficha como esa persona).
   const mascara = u => u.replace(/^(https?:\/\/[^/]+\/[^/?#]*\/?).*?(.{6})$/, '$1…$2');
+  const iniciales = n => n.split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0].toUpperCase()).join('');
   let ENLACES = [];
   function copiar(txt, boton, rotulo) {
     const ok = () => { boton.textContent = '✓ Copiado'; setTimeout(() => { boton.textContent = rotulo; }, 2000); };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok, () => { window.prompt('Copia el texto:', txt); });
-    else window.prompt('Copia el texto:', txt);
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok, () => { window.prompt('Copia el enlace:', txt); });
+    else window.prompt('Copia el enlace:', txt);
   }
   async function vEnlaces() {
     const yo = ++cargaId;
@@ -380,36 +392,30 @@
       const r = await api('enlaces');
       if (yo !== cargaId) return;
       ENLACES = r.enlaces;
-      let h = '<h2>Enlaces para instalar la app</h2><div class="banda">Estos enlaces son <b>para enviar a cada trabajador</b>, no para entrar desde la empresa. ' +
-        'Quien abre uno ficha como esa persona. Copia el enlace y mándalo: el trabajador lo abre en su móvil y sigue los pasos para instalar la app.</div>';
+      let h = '<h2>Enlaces para instalar la app</h2><div class="banda">Cada enlace es <b>personal y para enviar a su trabajador</b>: lo abre en su móvil e instala la app. ' +
+        'No es para entrar desde la empresa: quien lo abre ficha como esa persona.</div>';
       if (!ENLACES.length) h += '<div class="tabla"><div class="vacio">Aún no hay trabajadores dados de alta.</div></div>';
-      else h += '<div class="herramientas"><button type="button" class="b" data-copiar-todos="1">Copiar todos (nombre y enlace)</button></div>';
-      h += ENLACES.map((t, i) => '<div class="caja"><b>' + esc(t.nombre) + '</b> <span class="suave">n.º ' + t.id + '</span>' +
-        '<div class="suave" style="margin-top:6px">' + esc(mascara(t.enlace)) + '</div>' +
-        '<div class="acciones"><button type="button" class="b pri" data-copiar="' + i + '">Copiar enlace</button>' +
-        '<button type="button" class="b" data-whatsapp="' + i + '">Enviar por WhatsApp</button>' +
-        '<button type="button" class="b mal" data-abrir="' + i + '">Abrir como ' + esc(t.nombre.split(' ')[0]) + '…</button></div></div>').join('');
+      h += ENLACES.map((t, i) => '<div class="enl"><div class="ini" aria-hidden="true">' + esc(iniciales(t.nombre)) + '</div>' +
+        '<div class="quien"><b>' + esc(t.nombre) + '</b><span class="suave">n.º ' + t.id + '</span><br><code>' + esc(mascara(t.enlace)) + '</code></div>' +
+        '<div class="btns"><button type="button" class="b pri" data-copiar="' + i + '">Copiar enlace</button>' +
+        '<button type="button" class="b" data-whatsapp="' + i + '">WhatsApp</button>' +
+        '<button type="button" class="b suelto" data-abrir="' + i + '">🔒 Abrir como ' + esc(t.nombre) + '…</button></div></div>').join('');
       $('vista').innerHTML = h;
     } catch (e) { if (yo === cargaId) $('vista').innerHTML = error(e); }
   }
   $('vista').addEventListener('click', e => {
-    const b = e.target.closest('[data-copiar],[data-copiar-todos],[data-whatsapp],[data-abrir]');
+    const b = e.target.closest('[data-copiar],[data-whatsapp],[data-abrir]');
     if (!b) return;
-    const uso = (id, como) => { api('enlaceUso', {id: id, como: como}).catch(() => {}); };
-    if (b.hasAttribute('data-copiar-todos')) {
-      uso(0, 'todos');
-      copiar(ENLACES.map(t => t.nombre + ': ' + t.enlace).join('\n'), b, 'Copiar todos (nombre y enlace)');
-      return;
-    }
     const t = ENLACES[+(b.getAttribute('data-copiar') || b.getAttribute('data-whatsapp') || b.getAttribute('data-abrir'))];
     if (!t) return;
-    if (b.hasAttribute('data-copiar')) { uso(t.id, 'copiar'); copiar(t.enlace, b, 'Copiar enlace'); }
+    const uso = como => { api('enlaceUso', {id: t.id, como: como}).catch(() => {}); };
+    if (b.hasAttribute('data-copiar')) { uso('copiar'); copiar(t.enlace, b, 'Copiar enlace'); }
     else if (b.hasAttribute('data-whatsapp')) {
-      uso(t.id, 'whatsapp');
+      uso('whatsapp');
       window.open('https://wa.me/?text=' + encodeURIComponent('Hola ' + t.nombre.split(' ')[0] + ', este es tu enlace personal para fichar. Ábrelo en el móvil e instala la app: ' + t.enlace), '_blank', 'noopener');
     } else if (window.confirm('Este enlace es de ' + t.nombre + ' y sirve para que ' + t.nombre.split(' ')[0] + ' fiche desde su móvil.\n\n' +
         'Ábrelo solo para comprobar que funciona; no ficharás nada a menos que pulses el botón de fichar. ¿Abrirlo?')) {
-      uso(t.id, 'abrir');
+      uso('abrir');
       window.open(t.enlace, '_blank', 'noopener');
     }
   });
