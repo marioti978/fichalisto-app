@@ -131,6 +131,7 @@
   // Lo ya consultado se recuerda un rato: al ir y volver entre trabajadores, meses y pestañas sale al instante. Corregir,
   // anular o resolver un aviso lo olvida todo, y «Actualizar» también. Cada petición a Google tarda entre 1 y 3 segundos.
   const MEMORIA = new Map(), MEMORIA_MS = 90000, CON_MEMORIA = {mes: 1, horas: 1, registro: 1};
+  const fallo = r => { const e = new Error((r && (r.texto || r.error)) || 'No se ha podido completar.'); e.pedir = !!(r && r.pedirClave); return e; };
   function api(accion, args) {
     const k = accion + JSON.stringify(args || {});
     if (CON_MEMORIA[accion]) {
@@ -146,10 +147,12 @@
     }
     return p;
   }
+  let PW = '';
   function llamar(accion, args) {
+    if (PW) args = Object.assign({}, args, {pw: PW});
     if (EN_GOOGLE) {
       return new Promise((res, rej) => google.script.run
-        .withSuccessHandler(r => (r && r.ok ? res(r) : rej(new Error((r && r.texto) || 'No se ha podido completar.'))))
+        .withSuccessHandler(r => (r && r.ok ? res(r) : rej(fallo(r))))
         .withFailureHandler(() => rej(new Error(SIN_RED)))
         .panelWeb(CLAVE, accion, args || {}));
     }
@@ -160,7 +163,7 @@
     return fetch('https://script.google.com/macros/s/' + PROGRAMA + '/exec', {method: 'POST', headers: {'Content-Type': 'text/plain'},
         body: JSON.stringify({p: CLAVE, accion: accion, args: args || {}}), credentials: 'omit', referrerPolicy: 'no-referrer'})
       .then(r => r.json().catch(() => { throw new Error(SIN_RED); }), () => { throw new Error(SIN_RED); })
-      .then(r => { if (r && r.ok) return r; throw new Error((r && (r.texto || r.error)) || 'No se ha podido completar.'); });
+      .then(r => { if (r && r.ok) return r; throw fallo(r); });
   }
   const error = e => '<div class="msg error">' + esc(e.message || e) + '</div>';
 
@@ -482,10 +485,23 @@
   });
 
   // ───── arranque ─────
+  const arrancar = () => api('inicio').then(r => { D = r; rol = r.rol; cabecera(); pestanas(); pintar(); setTimeout(() => api('horas').catch(() => {}), 1500); });
+  function pedirClave(texto) {
+    $('recargar').hidden = true; $('pestanas').innerHTML = '';
+    $('vista').innerHTML = '<div class="caja" style="max-width:420px;margin:30px auto"><h2 style="margin-top:0">Contraseña del panel</h2>' +
+      (texto ? '<div class="msg error">' + esc(texto) + '</div>' : '<p>Este enlace pide una contraseña. La da la empresa.</p>') +
+      '<form id="fPass"><label for="pass">Contraseña</label><input type="password" id="pass" autocomplete="current-password" style="width:100%">' +
+      '<p><button type="submit" class="b pri">Entrar</button></p></form></div>';
+    $('pass').focus();
+    $('fPass').addEventListener('submit', ev => {
+      ev.preventDefault(); PW = $('pass').value; $('vista').innerHTML = '<div class="cargando">Entrando…</div>';
+      arrancar().then(() => { $('recargar').hidden = false; }).catch(e => (e.pedir ? pedirClave(e.message) : ($('vista').innerHTML = error(e))));
+    });
+  }
   if (D === null) {
-    api('inicio').then(r => { D = r; rol = r.rol; cabecera(); pestanas(); pintar(); })
-      .catch(e => { $('vista').innerHTML = error(e); $('recargar').hidden = true; });
-  } else if (!D.ok) { $('vista').innerHTML = '<div class="msg error">' + esc((D && D.texto) || 'No se ha podido cargar. Recarga la página.') + '</div>'; $('recargar').hidden = true; }
+    arrancar().catch(e => (e.pedir ? pedirClave('') : ($('vista').innerHTML = error(e), $('recargar').hidden = true)));
+  } else if (!D.ok && D.pedirClave) { pedirClave(''); }
+  else if (!D.ok) { $('vista').innerHTML = '<div class="msg error">' + esc((D && D.texto) || 'No se ha podido cargar. Recarga la página.') + '</div>'; $('recargar').hidden = true; }
   else { cabecera(); pestanas(); pintar(); }
   if (D && D.ok !== false && rol) setTimeout(() => api('horas').catch(() => {}), 1500);   // «Horas por mes» a punto antes de pulsarla
 })();
