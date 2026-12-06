@@ -403,7 +403,12 @@
   function vInteg() {
     $('vista').innerHTML = '<div class="caja"><h2 style="margin-top:0">Comprobar que nadie ha tocado el registro</h2>' +
       '<p>Cada fichaje queda unido al anterior con una huella (como un precinto). Si alguien edita o borra una fila a mano, la comprobación lo detecta. ' +
-      'Las correcciones y anulaciones no rompen nada: se añaden como filas nuevas.</p><button type="button" class="b pri" id="comprobar">Comprobar ahora</button><div id="resInteg"></div></div>';
+      'Las correcciones y anulaciones no rompen nada: se añaden como filas nuevas.</p><button type="button" class="b pri" id="comprobar">Comprobar ahora</button><div id="resInteg"></div></div>' +
+      '<div class="caja"><h2 style="margin-top:0">Huella de un apunte</h2>' +
+      '<p>Cada noche con apuntes nuevos llega un correo (a la empresa y al gestor) con la huella del último apunte. Si alguien reescribiera el registro y recalculara los códigos, ' +
+      'la huella de ese apunte ya no coincidiría con la del correo. Escribe el número de apunte que dice el correo y compara.</p>' +
+      '<div class="fila-form"><div><label for="nHuella">N.º de apunte</label><input type="text" id="nHuella" inputmode="numeric" size="8"></div>' +
+      '<div><button type="button" class="b" id="verHuella">Ver la huella</button></div></div><div id="resHuella"></div></div>';
   }
   $('vista').addEventListener('click', async e => {
     if (e.target.id !== 'comprobar') return;
@@ -417,6 +422,15 @@
   });
 
   // ───── cambios de selectores y botones comunes ─────
+  $('vista').addEventListener('click', async e => {
+    if (e.target.id !== 'verHuella') return;
+    const b = e.target; b.disabled = true;
+    try {
+      const r = await api('huella', {n: $('nHuella').value.trim()});
+      $('resHuella').innerHTML = '<div class="msg">Huella del apunte n.º ' + r.n + ' (el registro tiene ' + r.apuntes + ' apuntes):<br><code style="word-break:break-all">' + esc(r.huella) + '</code></div>';
+    } catch (er) { $('resHuella').innerHTML = error(er); }
+    b.disabled = false;
+  });
   $('vista').addEventListener('change', e => {
     if (e.target.id !== 'selTrab') return;
     const id = +e.target.value;
