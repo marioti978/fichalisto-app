@@ -128,7 +128,25 @@
   const E = {trab: 0, mes: '', regMes: '', regTrab: 0, regTexto: '', cId: 0, cFecha: '', cTipo: 'entrada', avisos: null, mesDatos: null, regDatos: null};
 
   const SIN_RED = 'No se ha podido conectar. Comprueba la conexión y vuelve a intentarlo.';
+  // Lo ya consultado se recuerda un rato: al ir y volver entre trabajadores, meses y pestañas sale al instante. Corregir,
+  // anular o resolver un aviso lo olvida todo, y «Actualizar» también. Cada petición a Google tarda entre 1 y 3 segundos.
+  const MEMORIA = new Map(), MEMORIA_MS = 90000, CON_MEMORIA = {mes: 1, horas: 1, registro: 1};
   function api(accion, args) {
+    const k = accion + JSON.stringify(args || {});
+    if (CON_MEMORIA[accion]) {
+      const m = MEMORIA.get(k);
+      if (m && Date.now() - m.t < MEMORIA_MS) return m.p;
+    }
+    const p = llamar(accion, args);
+    if (CON_MEMORIA[accion]) {
+      MEMORIA.set(k, {t: Date.now(), p: p});
+      p.catch(() => MEMORIA.delete(k));   // un error no se recuerda
+    } else if (accion === 'corregir' || accion === 'anular' || accion === 'resolver' || accion === 'inicio') {
+      p.then(() => MEMORIA.clear(), () => {});
+    }
+    return p;
+  }
+  function llamar(accion, args) {
     if (EN_GOOGLE) {
       return new Promise((res, rej) => google.script.run
         .withSuccessHandler(r => (r && r.ok ? res(r) : rej(new Error((r && r.texto) || 'No se ha podido completar.'))))
@@ -241,6 +259,7 @@
       const m = E.mesDatos && E.mesDatos.id === E.trab && E.mesDatos.mes === E.mes ? E.mesDatos : await api('mes', {id: E.trab, mes: E.mes});
       if (yo !== cargaId) return;
       E.mesDatos = m;
+      if (E.mes > '2000-01') setTimeout(() => api('mes', {id: E.trab, mes: mesMas(E.mes, -1)}).catch(() => {}), 800);   // el mes anterior, a punto para «‹»
       let h = '<div class="herramientas">' + selTrab(E.trab) + selMes(E.mes, D.mes) + '<span class="espacio"></span>' +
         '<button type="button" class="b" id="csvMes">Descargar para Excel</button><button type="button" class="b" id="imprimir">Imprimir</button></div>';
       h += '<h2>' + esc(m.nombre) + ' · ' + esc(m.mesNombre) + '</h2>';
@@ -463,6 +482,7 @@
       .catch(e => { $('vista').innerHTML = error(e); $('recargar').hidden = true; });
   } else if (!D.ok) { $('vista').innerHTML = '<div class="msg error">' + esc((D && D.texto) || 'No se ha podido cargar. Recarga la página.') + '</div>'; $('recargar').hidden = true; }
   else { cabecera(); pestanas(); pintar(); }
+  if (D && D.ok !== false && rol) setTimeout(() => api('horas').catch(() => {}), 1500);   // «Horas por mes» a punto antes de pulsarla
 })();
 </script>
 </body>
