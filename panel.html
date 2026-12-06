@@ -130,7 +130,7 @@
   const SIN_RED = 'No se ha podido conectar. Comprueba la conexión y vuelve a intentarlo.';
   // Lo ya consultado se recuerda un rato: al ir y volver entre trabajadores, meses y pestañas sale al instante. Corregir,
   // anular o resolver un aviso lo olvida todo, y «Actualizar» también. Cada petición a Google tarda entre 1 y 3 segundos.
-  const MEMORIA = new Map(), MEMORIA_MS = 90000, CON_MEMORIA = {mes: 1, horas: 1, registro: 1};
+  const MEMORIA = new Map(), MEMORIA_MS = 90000, CON_MEMORIA = {mes: 1, horas: 1, registro: 1, enlaces: 1};
   const fallo = r => { const e = new Error((r && (r.texto || r.error)) || 'No se ha podido completar.'); e.pedir = !!(r && r.pedirClave); return e; };
   function api(accion, args) {
     const k = accion + JSON.stringify(args || {});
@@ -364,29 +364,54 @@
   });
 
   // ───── Enlaces de los trabajadores (solo empresa) ─────
+  // Son para MANDAR a cada trabajador, no para entrar desde la empresa: el enlace no se muestra entero ni es pulsable;
+  // se copia con un botón y abrirlo exige confirmar (quien lo abre ficha como esa persona).
+  const mascara = u => u.replace(/^(https?:\/\/[^/]+\/[^/?#]*\/?).*?(.{6})$/, '$1…$2');
+  let ENLACES = [];
+  function copiar(txt, boton, rotulo) {
+    const ok = () => { boton.textContent = '✓ Copiado'; setTimeout(() => { boton.textContent = rotulo; }, 2000); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok, () => { window.prompt('Copia el texto:', txt); });
+    else window.prompt('Copia el texto:', txt);
+  }
   async function vEnlaces() {
     const yo = ++cargaId;
     $('vista').innerHTML = '<div class="cargando">Cargando…</div>';
     try {
       const r = await api('enlaces');
       if (yo !== cargaId) return;
-      let h = '<h2>Enlaces para instalar la app</h2><p class="suave">Cada trabajador tiene el suyo: se lo mandas, lo abre en su móvil y sigue los pasos para instalarla. ' +
-        'No lo compartas con otra persona: con él se ficha como esa persona.</p>';
-      if (!r.enlaces.length) h += '<div class="tabla"><div class="vacio">Aún no hay trabajadores dados de alta.</div></div>';
-      h += r.enlaces.map(t => '<div class="caja"><b>' + esc(t.nombre) + '</b> <span class="suave">n.º ' + t.id + '</span>' +
-        '<div class="suave" style="word-break:break-all;margin-top:6px">' + esc(t.enlace) + '</div>' +
-        '<div class="acciones"><button type="button" class="b pri" data-copiar="' + esc(t.enlace) + '">Copiar enlace</button>' +
-        '<a class="b" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent('Hola ' + t.nombre.split(' ')[0] + ', este es tu enlace para fichar. Ábrelo en el móvil e instala la app: ' + t.enlace) + '">Enviar por WhatsApp</a>' +
-        '<span class="resultado"></span></div></div>').join('');
+      ENLACES = r.enlaces;
+      let h = '<h2>Enlaces para instalar la app</h2><div class="banda">Estos enlaces son <b>para enviar a cada trabajador</b>, no para entrar desde la empresa. ' +
+        'Quien abre uno ficha como esa persona. Copia el enlace y mándalo: el trabajador lo abre en su móvil y sigue los pasos para instalar la app.</div>';
+      if (!ENLACES.length) h += '<div class="tabla"><div class="vacio">Aún no hay trabajadores dados de alta.</div></div>';
+      else h += '<div class="herramientas"><button type="button" class="b" data-copiar-todos="1">Copiar todos (nombre y enlace)</button></div>';
+      h += ENLACES.map((t, i) => '<div class="caja"><b>' + esc(t.nombre) + '</b> <span class="suave">n.º ' + t.id + '</span>' +
+        '<div class="suave" style="margin-top:6px">' + esc(mascara(t.enlace)) + '</div>' +
+        '<div class="acciones"><button type="button" class="b pri" data-copiar="' + i + '">Copiar enlace</button>' +
+        '<button type="button" class="b" data-whatsapp="' + i + '">Enviar por WhatsApp</button>' +
+        '<button type="button" class="b mal" data-abrir="' + i + '">Abrir como ' + esc(t.nombre.split(' ')[0]) + '…</button></div></div>').join('');
       $('vista').innerHTML = h;
     } catch (e) { if (yo === cargaId) $('vista').innerHTML = error(e); }
   }
   $('vista').addEventListener('click', e => {
-    const b = e.target.closest('[data-copiar]');
+    const b = e.target.closest('[data-copiar],[data-copiar-todos],[data-whatsapp],[data-abrir]');
     if (!b) return;
-    const txt = b.getAttribute('data-copiar'), ok = () => { b.textContent = '¡Copiado!'; setTimeout(() => { b.textContent = 'Copiar enlace'; }, 2000); };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok, () => { window.prompt('Copia el enlace:', txt); });
-    else window.prompt('Copia el enlace:', txt);
+    const uso = (id, como) => { api('enlaceUso', {id: id, como: como}).catch(() => {}); };
+    if (b.hasAttribute('data-copiar-todos')) {
+      uso(0, 'todos');
+      copiar(ENLACES.map(t => t.nombre + ': ' + t.enlace).join('\n'), b, 'Copiar todos (nombre y enlace)');
+      return;
+    }
+    const t = ENLACES[+(b.getAttribute('data-copiar') || b.getAttribute('data-whatsapp') || b.getAttribute('data-abrir'))];
+    if (!t) return;
+    if (b.hasAttribute('data-copiar')) { uso(t.id, 'copiar'); copiar(t.enlace, b, 'Copiar enlace'); }
+    else if (b.hasAttribute('data-whatsapp')) {
+      uso(t.id, 'whatsapp');
+      window.open('https://wa.me/?text=' + encodeURIComponent('Hola ' + t.nombre.split(' ')[0] + ', este es tu enlace personal para fichar. Ábrelo en el móvil e instala la app: ' + t.enlace), '_blank', 'noopener');
+    } else if (window.confirm('Este enlace es de ' + t.nombre + ' y sirve para que ' + t.nombre.split(' ')[0] + ' fiche desde su móvil.\n\n' +
+        'Ábrelo solo para comprobar que funciona; no ficharás nada a menos que pulses el botón de fichar. ¿Abrirlo?')) {
+      uso(t.id, 'abrir');
+      window.open(t.enlace, '_blank', 'noopener');
+    }
   });
 
   // ───── Corregir (solo empresa) ─────
@@ -511,7 +536,8 @@
   });
 
   // ───── arranque ─────
-  const arrancar = () => api('inicio').then(r => { D = r; rol = r.rol; cabecera(); pestanas(); pintar(); setTimeout(() => api('horas').catch(() => {}), 1500); });
+  const arrancar = () => api('inicio').then(r => { D = r; rol = r.rol; cabecera(); pestanas(); pintar(); setTimeout(() => api('horas').catch(() => {}), 1500);
+    if (rol === 'empresa') setTimeout(() => api('enlaces').catch(() => {}), 3000); });
   function pedirClave(texto) {
     $('recargar').hidden = true; $('pestanas').innerHTML = '';
     $('vista').innerHTML = '<div class="caja" style="max-width:420px;margin:30px auto"><h2 style="margin-top:0">Contraseña del panel</h2>' +
@@ -529,7 +555,8 @@
   } else if (!D.ok && D.pedirClave) { pedirClave(''); }
   else if (!D.ok) { $('vista').innerHTML = '<div class="msg error">' + esc((D && D.texto) || 'No se ha podido cargar. Recarga la página.') + '</div>'; $('recargar').hidden = true; }
   else { cabecera(); pestanas(); pintar(); }
-  if (D && D.ok !== false && rol) setTimeout(() => api('horas').catch(() => {}), 1500);   // «Horas por mes» a punto antes de pulsarla
+  if (D && D.ok !== false && rol) setTimeout(() => api('horas').catch(() => {}), 1500);
+  if (D && D.ok !== false && rol === 'empresa') setTimeout(() => api('enlaces').catch(() => {}), 3000);   // «Enlaces» a punto antes de pulsarla
 })();
 </script>
 </body>
