@@ -177,7 +177,7 @@
   function pestanas() {
     const l = [['hoy', 'Hoy'], ['trab', 'Por trabajador'], ['horas', 'Horas por mes'], ['reg', 'Registro']];
     if (rol === 'empresa') l.push(['avisos', 'Avisos'], ['corregir', 'Corregir']);
-    l.push(['integ', 'Integridad']);
+    l.push(['integ', 'Garantía']);
     $('pestanas').innerHTML = l.map(([k, t]) => '<button type="button" role="tab" data-v="' + k + '" aria-selected="' + (vista === k) + '">' + t +
       (k === 'avisos' && D.avisosPendientes ? '<span class="n">' + D.avisosPendientes + '</span>' : '') + '</button>').join('');
   }
@@ -418,24 +418,29 @@
   });
   async function refrescarSuave() { try { D = await api('inicio'); pestanas(); } catch (e) { /* se verá al recargar */ } }
 
-  // ───── Integridad ─────
+  // ───── Garantía ─────
   function vInteg() {
-    $('vista').innerHTML = '<div class="caja"><h2 style="margin-top:0">Comprobar que nadie ha tocado el registro</h2>' +
-      '<p>Cada fichaje queda unido al anterior con una huella (como un precinto). Si alguien edita o borra una fila a mano, la comprobación lo detecta. ' +
-      'Las correcciones y anulaciones no rompen nada: se añaden como filas nuevas.</p><button type="button" class="b pri" id="comprobar">Comprobar ahora</button><div id="resInteg"></div></div>' +
-      '<div class="caja"><h2 style="margin-top:0">Huella de un apunte</h2>' +
+    $('vista').innerHTML = '<div class="caja"><h2 style="margin-top:0">¿Son reales estos registros?</h2>' +
+      '<p>Si la Inspección de Trabajo, un trabajador o un juez te pregunta si los horarios son los de verdad, aquí puedes demostrarlo. ' +
+      'Cada fichaje queda unido al anterior con un código, como un precinto: si alguien cambiara o borrara uno a mano, la comprobación lo detectaría. ' +
+      'Corregir un olvido no lo rompe: queda como una fila nueva, con su motivo y quién la hizo.</p>' +
+      '<p><button type="button" class="b pri" id="comprobar">Comprobar que nadie los ha tocado</button></p><div id="resInteg"></div>' +
+      '<p class="suave">No tienes que hacerlo a diario: el programa lo comprueba solo cada noche y te avisa si algo no cuadra. ' +
+      'Para enseñarlo, pulsa el botón y enseña el resultado.</p></div>' +
+      '<details class="caja"><summary><b>Detalles técnicos (para un perito o si la Inspección lo pide)</b></summary>' +
+      '<h2 style="margin-top:12px">Huella de un apunte</h2>' +
       '<p>Cada noche con apuntes nuevos llega un correo (a la empresa y al gestor) con la huella del último apunte. Si alguien reescribiera el registro y recalculara los códigos, ' +
       'la huella de ese apunte ya no coincidiría con la del correo. Escribe el número de apunte que dice el correo y compara.</p>' +
       '<div class="fila-form"><div><label for="nHuella">N.º de apunte</label><input type="text" id="nHuella" inputmode="numeric" size="8"></div>' +
-      '<div><button type="button" class="b" id="verHuella">Ver la huella</button></div></div><div id="resHuella"></div></div>';
+      '<div><button type="button" class="b" id="verHuella">Ver la huella</button></div></div><div id="resHuella"></div></details>';
   }
   $('vista').addEventListener('click', async e => {
     if (e.target.id !== 'comprobar') return;
     const b = e.target; b.disabled = true; $('resInteg').innerHTML = '<p class="suave">Comprobando… puede tardar unos segundos.</p>';
     try {
       const r = await api('verificar');
-      $('resInteg').innerHTML = r.errores.length ? '<div class="banda mala"><b>❌ Hay problemas en el registro:</b><br>' + r.errores.map(esc).join('<br>') + (r.masErrores ? '<br>… y ' + r.masErrores + ' más.' : '') + '</div>'
-        : '<div class="banda buena">✅ Registro íntegro: ' + r.total + ' apuntes y nadie los ha modificado.</div>';
+      $('resInteg').innerHTML = r.errores.length ? '<div class="banda mala"><b>❌ Algo no cuadra en el registro. No toques nada y avisa a quien lleva el programa:</b><br>' + r.errores.map(esc).join('<br>') + (r.masErrores ? '<br>… y ' + r.masErrores + ' más.' : '') + '</div>'
+        : '<div class="banda buena">✅ Todo en orden: los ' + r.total + ' apuntes del registro son los originales, nadie los ha modificado.</div>';
     } catch (er) { $('resInteg').innerHTML = error(er); }
     b.disabled = false;
   });
