@@ -101,7 +101,7 @@
               background:var(--fondo); color:var(--suave); font-size:.78rem; }
   .enl .btns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   .enl button.b.pri { min-width:140px; }
-  .enl button.b.suelto { border-color:transparent; background:none; color:var(--rojo); font-size:.85rem; padding:8px 10px; }
+  .enl button.b.suelto { flex:0 0 100%; text-align:left; border-color:transparent; background:none; color:var(--rojo); font-size:.85rem; padding:8px 10px; }
   .enl button.b.suelto:hover { text-decoration:underline; border-color:transparent; }
   @media (max-width:640px) { .enl .btns { width:100%; } .enl .btns .b { flex:1; } }
   .pie { max-width:1100px; margin:0 auto; padding:0 20px 50px; }
@@ -420,7 +420,7 @@
         '<div class="quien"><b>' + esc(t.nombre) + '</b><span class="suave">n.º ' + t.id + '</span><br><code>' + esc(mascara(t.enlace)) + '</code></div>' +
         '<div class="btns"><button type="button" class="b pri" data-copiar="' + i + '">Copiar enlace</button>' +
         '<button type="button" class="b" data-whatsapp="' + i + '">WhatsApp</button>' +
-        '<button type="button" class="b suelto" data-abrir="' + i + '">🔒 Abrir como ' + esc(t.nombre) + '…</button></div></div>').join('');
+        '</div><button type="button" class="b suelto" data-abrir="' + i + '">🔒 Abrir como ' + (t.dni ? esc(t.dni) : 'este trabajador') + '…</button></div>').join('');
       $('vista').innerHTML = h;
     } catch (e) { if (yo === cargaId) $('vista').innerHTML = error(e); }
   }
