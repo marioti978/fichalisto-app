@@ -181,9 +181,9 @@
     const lista = p(I.anadir, 'Toca «Añadir a pantalla de inicio»', 'Si no lo ves, desliza la lista hacia arriba.');
     const listo = p('Añadir', 'Toca «Añadir»', 'Arriba a la derecha. ' + FINAL, true);
     const titulo = ipad ? 'Pon la app en tu iPad' : 'Pon la app en tu iPhone', sub = 'Así tendrás el icono «Fichalisto» como cualquier otra app. Solo se hace una vez.';
-    if (ajena) return pintar('Primero, ábrelo en Safari', 'Desde aquí no se puede instalar.',
+    if (ajena) return pintar('Primero, ábrelo en Safari o Chrome', 'Desde aquí no se puede instalar.',
       p('⋯', 'Toca el menú ⋯ de esta pantalla', 'Suele estar arriba o abajo a la derecha.') +
-      p(I.navegador, 'Toca «Abrir en Safari»', 'O «Abrir en el navegador». Allí verás los pasos para instalarla.'), '', [copiarEnlace('Safari')]);
+      p(I.navegador, 'Toca «Abrir en Safari»', 'O «Abrir en Chrome» o «Abrir en el navegador». Allí verás los pasos para instalarla.'), '', [copiarEnlace('Safari o Chrome')]);
     if (chrome) return pintar(titulo, sub, p(I.compartir, 'Toca el botón Compartir', 'Arriba a la derecha, en la barra de la dirección.') + lista + listo, 'arriba-derecha');
     if (firefox) return pintar(titulo, sub, p('≡', 'Toca el menú ≡', 'Abajo a la derecha.') + p(I.compartir, 'Toca «Compartir»') + lista + listo, 'abajo-derecha');
     if (ipad) return pintar(titulo, sub, p(I.compartir, 'Toca el botón Compartir', 'Arriba a la derecha de Safari.') + lista + listo, 'arriba-derecha');
