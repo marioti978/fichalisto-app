@@ -647,7 +647,7 @@
     $('vista').innerHTML = h;
     const v = $('vista');
     const hacer = async (accion, args, ok, boton) => {
-      if (boton) boton.disabled = true;
+      if (boton) { boton.disabled = true; boton.textContent = 'Guardando…'; }   // la primera vez puede tardar unos segundos
       let bien = false;
       try { AJ = await api(accion, args); ajMsg = '<div class="msg">✅ ' + esc(ok) + '</div>'; bien = true; }
       catch (e) { ajMsg = error(e); }
