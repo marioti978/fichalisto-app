@@ -661,6 +661,8 @@
     const v = $('vista');
     const hacer = async (accion, args, ok, boton) => {
       if (boton) { boton.disabled = true; boton.textContent = 'Guardando…'; }   // la primera vez puede tardar unos segundos
+      // mientras se guarda no se puede tocar otro ajuste: cada respuesta repinta la pestaña con lo que hay en el programa
+      v.querySelectorAll('input, button').forEach(x => { x.disabled = true; });
       let bien = false;
       try { AJ = await api(accion, args); ajMsg = '<div class="msg">✅ ' + esc(ok) + '</div>'; bien = true; }
       catch (e) { ajMsg = error(e); }
