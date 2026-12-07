@@ -86,7 +86,7 @@
   button.b.ok { background:var(--verde); border-color:var(--verde); color:#fff; font-weight:600; }
   button.b.mal { color:var(--rojo); border-color:var(--rojo); }
   button.b:disabled { opacity:.5; cursor:wait; }
-  select, input[type=text], input[type=date], input[type=time] { padding:8px 10px; border-radius:10px; border:1px solid var(--linea);
+  select, input[type=text], input[type=password], input[type=date], input[type=time] { padding:8px 10px; border-radius:10px; border:1px solid var(--linea);
                   background:var(--carta); color:var(--texto); min-width:0; }
   label { display:block; font-size:.85rem; color:var(--suave); margin:12px 0 4px; }
   .mes { display:flex; align-items:center; gap:6px; }
@@ -198,7 +198,7 @@
   }
   let PW = '';
   // Quién de la empresa corrige: se pregunta una vez en cada dispositivo y va junto a la firma («… (panel web · Ana)»)
-  const QUIEN = 'panel_quien', ESCRIBE = {corregir: 1, anular: 1, resolver: 1};
+  const QUIEN = 'panel_quien', ESCRIBE = {corregir: 1, anular: 1, resolver: 1, passGuardar: 1, passQuitar: 1, ubicacion: 1, lugarNuevo: 1, lugarQuitar: 1};
   function quienSoy() {
     let q = '';
     try { q = localStorage.getItem(QUIEN) || ''; } catch (e) { /* sin almacenamiento */ }
@@ -240,7 +240,7 @@
   // ───── estructura ─────
   function pestanas() {
     const l = [['hoy', 'Hoy'], ['trab', 'Por trabajador'], ['horas', 'Horas por mes'], ['reg', 'Registro']];
-    if (rol === 'empresa') l.push(['avisos', 'Avisos'], ['corregir', 'Corregir'], ['enlaces', 'Enlaces']);
+    if (rol === 'empresa') l.push(['avisos', 'Avisos'], ['corregir', 'Corregir'], ['enlaces', 'Enlaces'], ['ajustes', 'Ajustes']);
     l.push(['integ', 'Garantía']);
     $('pestanas').innerHTML = l.map(([k, t]) => '<button type="button" role="tab" data-v="' + k + '" aria-selected="' + (vista === k) + '">' + t +
       (k === 'avisos' && D.avisosPendientes ? '<span class="n">' + D.avisosPendientes + '</span>' : '') + '</button>').join('');
@@ -250,12 +250,12 @@
 
   function ir(v) { vista = v; pestanas(); pintar(); window.scrollTo(0, 0); }
   function pintar() {
-    const f = {hoy: vHoy, trab: vTrab, horas: vHoras, reg: vReg, avisos: vAvisos, corregir: vCorregir, enlaces: vEnlaces, integ: vInteg}[vista];
+    const f = {hoy: vHoy, trab: vTrab, horas: vHoras, reg: vReg, avisos: vAvisos, corregir: vCorregir, enlaces: vEnlaces, ajustes: vAjustes, integ: vInteg}[vista];
     f();
   }
   async function refrescar() {
     $('recargar').disabled = true;
-    try { D = await api('inicio'); rol = D.rol; cabecera(); pestanas(); E.mesDatos = E.regDatos = E.avisos = null; pintar(); }
+    try { D = await api('inicio'); rol = D.rol; cabecera(); pestanas(); E.mesDatos = E.regDatos = E.avisos = null; AJ = null; pintar(); }
     catch (e) { $('vista').innerHTML = error(e); }
     $('recargar').disabled = false;
   }
@@ -596,6 +596,110 @@
     }
   });
 
+  // ───── Ajustes (solo empresa): contraseña del panel, ubicación al fichar y lugares de trabajo ─────
+  // Lo mismo que el menú de la hoja. Cada cambio queda en «Actividad» y le llega un correo al responsable.
+  let AJ = null, ajMsg = '';
+  const passCampo = (id, rot, auto) => '<label for="' + id + '">' + rot + '</label><input type="password" id="' + id + '" autocomplete="' + auto + '" maxlength="128" style="width:100%">';
+  async function vAjustes() {
+    const yo = ++cargaId;
+    if (!AJ) $('vista').innerHTML = '<div class="cargando">Cargando…</div>';
+    try {
+      const r = AJ || await api('ajustes');
+      if (yo !== cargaId) return;
+      AJ = r; pintarAjustes();
+    } catch (e) { if (yo === cargaId) $('vista').innerHTML = error(e); }
+  }
+  function pintarAjustes() {
+    const r = AJ;
+    let h = '<h2>Ajustes</h2>' + (ajMsg ? ajMsg : '') +
+      '<div class="banda">Cada cambio queda apuntado en «Actividad» y se avisa por correo a ' + esc(r.correo) + '.</div>';
+    // contraseña
+    h += '<div class="caja"><h3 style="margin-top:0">Contraseña del panel</h3><p class="suave">' + (r.pass
+        ? 'Ahora el enlace de la empresa <b>pide contraseña</b>. Si se olvida, al entrar pulsa «¿La has olvidado?» y llegará un código a ' + esc(r.correo) + '.'
+        : 'Ahora el enlace de la empresa <b>no pide contraseña</b>: quien lo tenga entra. Recomendado: ponerla.') + '</p>' +
+      '<form id="fAjPass">' + (r.pass ? passCampo('ajActual', 'Contraseña actual', 'current-password') : '') +
+      passCampo('ajNueva', r.pass ? 'Contraseña nueva' : 'Contraseña', 'new-password') + passCampo('ajNueva2', 'Repítela', 'new-password') +
+      '<p class="suave">Al menos 10 caracteres. Mejor varias palabras con números y signos, por ejemplo «Ruta-azul-47-Pino».</p>' +
+      '<p><button type="submit" class="b pri">' + (r.pass ? 'Cambiar la contraseña' : 'Poner contraseña') + '</button>' +
+      (r.pass ? ' <button type="button" class="b mal" id="ajQuitarPass">Quitar la contraseña</button>' : '') + '</p></form></div>';
+    // ubicación y lugares (nivel Completo)
+    if (r.conLugares) {
+      h += '<div class="caja"><h3 style="margin-top:0">Guardar la ubicación al fichar</h3>' + (r.ubicacion
+          ? '<p>Ahora está <b>activada</b>: al fichar se guarda dónde estaba el móvil en ese instante.</p><p><button type="button" class="b mal" id="ajUbiNo">Desactivarla</button></p>'
+          : '<p>Ahora está <b>desactivada</b>.</p><p class="suave">Si la activas, al fichar se guardará la posición del móvil <b>solo en ese instante</b> (nunca un seguimiento). ' +
+            'Quien no dé permiso fichará igual y quedará apuntado «sin ubicación». La ley obliga a informar antes a cada trabajador: al abrir su enlace verá qué se guarda, ' +
+            'para qué y sus derechos, hasta que pulse «Entendido». Si tenéis representantes de los trabajadores, infórmales antes a ellos. Hace falta un motivo que lo ' +
+            'justifique (por ejemplo, que trabajan fuera del centro) y no se puede obligar a usar el móvil personal.</p>' +
+            '<label style="display:flex;gap:8px;align-items:flex-start;color:inherit;font-size:.95rem"><input type="checkbox" id="ajInformado"> He informado a la plantilla (y a sus representantes, si los hay).</label>' +
+            '<p><button type="button" class="b pri" id="ajUbiSi">Activarla</button></p>') + '</div>';
+      h += '<div class="caja"><h3 style="margin-top:0">Lugares de trabajo</h3><p class="suave">Quien fiche dentro del radio de un lugar lo llevará apuntado sin hacer nada' +
+        (r.ubicacion ? '.' : ' (cuando la ubicación esté activada).') + '</p>' +
+        (r.lugares.length ? '<div class="tabla">' + r.lugares.map(l => '<div class="enl"><div class="quien"><b>' + esc(l.nombre) + '</b><span class="suave">n.º ' + esc(l.id) +
+          ' · radio ' + esc(l.radio) + ' m · <a href="https://www.google.com/maps?q=' + encodeURIComponent(l.lat + ',' + l.lon) + '" target="_blank" rel="noopener noreferrer">ver en el mapa</a></span></div>' +
+          '<div class="btns"><button type="button" class="b mal" data-quitar-lugar="' + esc(l.id) + '">Quitar</button></div></div>').join('') + '</div>'
+          : '<p>Aún no hay ninguno.</p>') +
+        '<h4>Añadir un lugar</h4><form id="fAjLugar"><label for="ajNombre">Nombre (la oficina, la obra, el cliente…)</label><input type="text" id="ajNombre" maxlength="60" style="width:100%">' +
+        '<label for="ajPunto">Dónde: enlace de Google Maps o las dos coordenadas (pulsación larga sobre el sitio en Maps)</label><input type="text" id="ajPunto" maxlength="2000" autocomplete="off" style="width:100%" placeholder="41.97476, 2.79012">' +
+        '<p><button type="button" class="b" id="ajAqui">📍 Usar mi posición actual</button> <span class="suave">si estás allí ahora</span></p>' +
+        '<label for="ajRadio">Radio en metros (vacío = ' + esc(r.radio.def) + '; para una nave o una obra grande, 300 o más)</label><input type="text" id="ajRadio" inputmode="numeric" maxlength="5" style="width:8em">' +
+        '<p><button type="submit" class="b pri">Añadir el lugar</button></p></form></div>';
+    }
+    $('vista').innerHTML = h;
+    const v = $('vista');
+    const hacer = async (accion, args, ok, boton) => {
+      if (boton) boton.disabled = true;
+      let bien = false;
+      try { AJ = await api(accion, args); ajMsg = '<div class="msg">✅ ' + esc(ok) + '</div>'; bien = true; }
+      catch (e) { ajMsg = error(e); }
+      if (bien && accion === 'passGuardar') PW = args.nueva;   // antes de pintar: lo siguiente ya va con la nueva
+      if (bien && accion === 'passQuitar') PW = '';
+      pintarAjustes(); window.scrollTo(0, 0);
+      return bien;
+    };
+    $('fAjPass').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const n1 = $('ajNueva').value, n2 = $('ajNueva2').value, act = AJ.pass ? $('ajActual').value : '';
+      if (n1 !== n2) { ajMsg = error('Las dos contraseñas nuevas no coinciden.'); return pintarAjustes(); }
+      hacer('passGuardar', {actual: act, nueva: n1}, AJ.pass ? 'Contraseña cambiada.' : 'Contraseña puesta: desde ahora el enlace de la empresa la pide.', ev.submitter);
+    });
+    if ($('ajQuitarPass')) $('ajQuitarPass').addEventListener('click', async ev => {
+      const act = $('ajActual').value;
+      if (!act) { ajMsg = error('Escribe la contraseña actual para quitarla.'); return pintarAjustes(); }
+      if (!window.confirm('El enlace de la empresa volverá a abrir el panel sin pedir nada. ¿Quitar la contraseña?')) return;
+      hacer('passQuitar', {actual: act}, 'Contraseña quitada.', ev.target);
+    });
+    if ($('ajUbiSi')) $('ajUbiSi').addEventListener('click', ev => {
+      if (!$('ajInformado').checked) { ajMsg = error('Antes de activarla hay que haber informado a la plantilla (marca la casilla).'); return pintarAjustes(); }
+      hacer('ubicacion', {activar: true, informado: true}, 'Ubicación activada. Cada trabajador verá la información al abrir su enlace.', ev.target);
+    });
+    if ($('ajUbiNo')) $('ajUbiNo').addEventListener('click', ev => {
+      if (window.confirm('Desde ahora no se guardará la ubicación al fichar. ¿Desactivarla?')) hacer('ubicacion', {activar: false}, 'Ubicación desactivada.', ev.target);
+    });
+    if ($('fAjLugar')) {
+      $('fAjLugar').addEventListener('submit', ev => {
+        ev.preventDefault();
+        hacer('lugarNuevo', {nombre: $('ajNombre').value, punto: $('ajPunto').value, radio: $('ajRadio').value}, 'Lugar añadido.', ev.submitter);
+      });
+      $('ajAqui').addEventListener('click', ev => {
+        const b = ev.target;
+        if (!navigator.geolocation) { $('ajPunto').value = ''; return window.alert('Este navegador no da la posición. Copia las coordenadas de Google Maps.'); }
+        b.disabled = true; b.textContent = 'Buscando…';
+        navigator.geolocation.getCurrentPosition(p => {
+          $('ajPunto').value = p.coords.latitude.toFixed(6) + ', ' + p.coords.longitude.toFixed(6);
+          b.disabled = false; b.textContent = '📍 Posición puesta (±' + Math.round(p.coords.accuracy) + ' m)';
+        }, () => {
+          b.disabled = false; b.textContent = '📍 Usar mi posición actual';
+          window.alert('No se ha podido saber la posición (permiso denegado o sin señal). Copia las coordenadas de Google Maps.');
+        }, {enableHighAccuracy: true, timeout: 20000, maximumAge: 0});
+      });
+    }
+    v.querySelectorAll('[data-quitar-lugar]').forEach(b => b.addEventListener('click', () => {
+      const l = AJ.lugares.find(x => String(x.id) === b.getAttribute('data-quitar-lugar'));
+      if (l && window.confirm('«' + l.nombre + '» dejará de salir al fichar. Lo ya fichado allí se conserva. ¿Quitarlo?')) hacer('lugarQuitar', {id: l.id}, l.nombre + ' quitado.', b);
+    }));
+    ajMsg = '';
+  }
+
   // ───── acceso desde el móvil/navegador: pegar el enlace, instalar como app y salir ─────
   function pedirEnlace(texto) {
     $('recargar').hidden = true; $('pestanas').innerHTML = '';
@@ -644,12 +748,49 @@
     $('recargar').hidden = true; $('pestanas').innerHTML = '';
     $('vista').innerHTML = '<div class="caja" style="max-width:420px;margin:30px auto"><h2 style="margin-top:0">Contraseña del panel</h2>' +
       (texto ? '<div class="msg error">' + esc(texto) + '</div>' : '<p>Este enlace pide una contraseña. La da la empresa.</p>') +
-      '<form id="fPass"><label for="pass">Contraseña</label><input type="password" id="pass" autocomplete="current-password" style="width:100%">' +
-      '<p><button type="submit" class="b pri">Entrar</button></p></form></div>';
+      '<form id="fPass"><label for="pass">Contraseña</label><input type="password" id="pass" autocomplete="current-password" maxlength="128" style="width:100%">' +
+      '<p><button type="submit" class="b pri">Entrar</button> <button type="button" class="b" id="btnOlvido">¿La has olvidado?</button></p></form></div>';
     $('pass').focus();
+    $('btnOlvido').addEventListener('click', () => olvido(''));
     $('fPass').addEventListener('submit', ev => {
       ev.preventDefault(); PW = $('pass').value; $('vista').innerHTML = '<div class="cargando">Entrando…</div>';
       arrancar().then(() => { $('recargar').hidden = false; }).catch(e => (e.pedir ? pedirClave(e.message) : ($('vista').innerHTML = error(e))));
+    });
+  }
+  // ¿La has olvidado?: un código al correo de la empresa pone otra contraseña (y quita el bloqueo por intentos fallidos)
+  function olvido(texto, enviado) {
+    $('recargar').hidden = true;
+    $('vista').innerHTML = '<div class="caja" style="max-width:440px;margin:30px auto"><h2 style="margin-top:0">Poner otra contraseña</h2>' +
+      (texto ? texto : '') + (enviado
+        ? '<p>Hemos enviado un código de 8 letras y números a <b>' + esc(enviado) + '</b>. Vale 15 minutos. Míralo también en «Spam».</p>' +
+          '<form id="fOlv"><label for="olvCod">Código del correo</label><input type="text" id="olvCod" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="20" style="width:100%">' +
+          passCampo('olvN1', 'Contraseña nueva', 'new-password') + passCampo('olvN2', 'Repítela', 'new-password') +
+          '<p class="suave">Al menos 10 caracteres. Mejor varias palabras con números y signos.</p>' +
+          '<p><button type="submit" class="b pri">Guardar y entrar</button> <button type="button" class="b" id="olvOtro">Enviar otro código</button></p></form>'
+        : '<p>Te enviaremos un código al correo del responsable de la hoja de la empresa. Con él pones una contraseña nueva.</p>' +
+          '<p><button type="button" class="b pri" id="olvPedir">Enviar el código</button> <button type="button" class="b" id="olvVolver">Volver</button></p>') + '</div>';
+    const pedir = async b => {
+      b.disabled = true;
+      try { const r = await llamar('recuperar', {}); olvido('', r.correo); }
+      catch (e) { olvido(error(e), enviado); }
+    };
+    if (!enviado) {
+      $('olvPedir').addEventListener('click', ev => pedir(ev.target));
+      $('olvVolver').addEventListener('click', () => pedirClave(''));
+      return;
+    }
+    $('olvOtro').addEventListener('click', ev => pedir(ev.target));
+    $('olvCod').focus();
+    $('fOlv').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const n1 = $('olvN1').value;
+      if (n1 !== $('olvN2').value) return olvido(error('Las dos contraseñas nuevas no coinciden.'), enviado);
+      ev.submitter && (ev.submitter.disabled = true);
+      try {
+        await llamar('restablecer', {codigo: $('olvCod').value, nueva: n1});
+        PW = n1; $('vista').innerHTML = '<div class="cargando">Entrando…</div>';
+        arrancar().then(() => { $('recargar').hidden = false; }).catch(e => (e.pedir ? pedirClave(e.message) : ($('vista').innerHTML = error(e))));
+      } catch (e) { olvido(error(e), enviado); }
     });
   }
   if (!EN_GOOGLE && !PROGRAMA) { pedirEnlace(''); }
