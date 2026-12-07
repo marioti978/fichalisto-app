@@ -201,7 +201,7 @@
 
   // ───── descarga CSV (Excel en español: separador «;» y BOM) ─────
   function descargar(nombre, filas) {
-    const celda = v => { v = String(v === null || v === undefined ? '' : v); return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const celda = v => { v = String(v === null || v === undefined ? '' : v); if (/^(?:[=+@\t\r]|-(?![\d.]))/.test(v)) v = "'" + v; return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     const blob = new Blob(['﻿' + filas.map(f => f.map(celda).join(';')).join('\r\n')], {type: 'text/csv;charset=utf-8'});
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click();
