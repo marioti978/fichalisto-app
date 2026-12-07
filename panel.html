@@ -198,7 +198,7 @@
   }
   let PW = '';
   // Quién de la empresa corrige: se pregunta una vez en cada dispositivo y va junto a la firma («… (panel web · Ana)»)
-  const QUIEN = 'panel_quien', ESCRIBE = {corregir: 1, anular: 1, resolver: 1, passGuardar: 1, passQuitar: 1, ubicacion: 1, lugarNuevo: 1, lugarQuitar: 1};
+  const QUIEN = 'panel_quien', ESCRIBE = {corregir: 1, anular: 1, resolver: 1, passGuardar: 1, passQuitar: 1, ubicacion: 1, lugarNuevo: 1, lugarQuitar: 1, modoFuera: 1, libreFuera: 1};
   function quienSoy() {
     let q = '';
     try { q = localStorage.getItem(QUIEN) || ''; } catch (e) { /* sin almacenamiento */ }
@@ -643,6 +643,19 @@
         '<p><button type="button" class="b" id="ajAqui">📍 Usar mi posición actual</button> <span class="suave">si estás allí ahora</span></p>' +
         '<label for="ajRadio">Radio en metros (vacío = ' + esc(r.radio.def) + '; para una nave o una obra grande, 300 o más)</label><input type="text" id="ajRadio" inputmode="numeric" maxlength="5" style="width:8em">' +
         '<p><button type="submit" class="b pri">Añadir el lugar</button></p></form></div>';
+      const expl = {no: 'Solo se guarda dónde se ficha.', marcar: 'El fichaje queda marcado «Fuera de los lugares» y el trabajador ve un aviso.',
+        avisar: 'Además sale en «Qué tienes pendiente» y te llega un correo al día con la lista (sin la ubicación).'};
+      h += '<div class="caja"><h3 style="margin-top:0">Quien fiche fuera de los lugares</h3>' +
+        '<p class="suave"><b>Nunca se impide fichar</b>: la ley obliga a registrar todas las horas reales y el GPS falla dentro de los edificios. ' +
+        'Si el móvil da una posición muy imprecisa (más de ' + esc(r.precDudosa) + ' m) se marca «Ubicación imprecisa», no «fuera».' +
+        (r.ubicacion ? '' : ' <b>No hace nada mientras la ubicación esté desactivada.</b>') + '</p>' +
+        Object.keys(r.modos).map(k => '<label style="display:flex;gap:8px;align-items:flex-start;color:inherit;font-size:.95rem;margin:8px 0">' +
+          '<input type="radio" name="ajModo" value="' + esc(k) + '"' + (r.modoFuera === k ? ' checked' : '') + '><span><b>' + esc(r.modos[k]) + '</b><br>' +
+          '<span class="suave">' + esc(expl[k] || '') + '</span></span></label>').join('') +
+        '<h4>Pueden fichar desde cualquier sitio</h4><p class="suave">Comerciales, reparto, quien empieza en casa de un cliente… A estas personas nunca se las marca «fuera».</p>' +
+        (r.trabajadores.length ? r.trabajadores.map(t => '<label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:.95rem;margin:6px 0">' +
+          '<input type="checkbox" data-libre="' + esc(t.id) + '"' + (t.libre ? ' checked' : '') + '> ' + esc(t.nombre) + ' <span class="suave">n.º ' + esc(t.id) + '</span></label>').join('')
+          : '<p>Aún no hay trabajadores dados de alta.</p>') + '</div>';
     }
     $('vista').innerHTML = h;
     const v = $('vista');
@@ -693,6 +706,13 @@
         }, {enableHighAccuracy: true, timeout: 20000, maximumAge: 0});
       });
     }
+    v.querySelectorAll('input[name=ajModo]').forEach(x => x.addEventListener('change', () => {
+      if (x.checked) hacer('modoFuera', {modo: x.value}, 'Quien fiche fuera: ' + AJ.modos[x.value] + '.', x);
+    }));
+    v.querySelectorAll('[data-libre]').forEach(x => x.addEventListener('change', () => {
+      const t = AJ.trabajadores.find(y => String(y.id) === x.getAttribute('data-libre'));
+      if (t) hacer('libreFuera', {id: t.id, libre: x.checked}, t.nombre + (x.checked ? ' puede fichar desde cualquier sitio.' : ' ya no puede fichar desde cualquier sitio.'), x);
+    }));
     v.querySelectorAll('[data-quitar-lugar]').forEach(b => b.addEventListener('click', () => {
       const l = AJ.lugares.find(x => String(x.id) === b.getAttribute('data-quitar-lugar'));
       if (l && window.confirm('«' + l.nombre + '» dejará de salir al fichar. Lo ya fichado allí se conserva. ¿Quitarlo?')) hacer('lugarQuitar', {id: l.id}, l.nombre + ' quitado.', b);
