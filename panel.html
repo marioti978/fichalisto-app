@@ -325,7 +325,8 @@
       E.mesDatos = m;
       if (E.mes > '2000-01') setTimeout(() => api('mes', {id: E.trab, mes: mesMas(E.mes, -1)}).catch(() => {}), 800);   // el mes anterior, a punto para «‹»
       let h = '<div class="herramientas">' + selTrab(E.trab) + selMes(E.mes, D.mes) + '<span class="espacio"></span>' +
-        '<button type="button" class="b" id="csvMes">Descargar para Excel</button><button type="button" class="b" id="imprimir">Imprimir</button></div>';
+        '<button type="button" class="b" id="csvMes">Descargar para Excel</button><button type="button" class="b" id="imprimir">Imprimir</button>' +
+        (rol === 'empresa' ? '<button type="button" class="b" id="csvTodo" title="Todo lo que se guarda de esta persona: para cuando pida sus datos (derecho de acceso)">Todos sus datos</button>' : '') + '</div>';
       h += '<h2>' + esc(m.nombre) + ' · ' + esc(m.mesNombre) + '</h2>';
       if (!m.dias.length) h += '<div class="tabla"><div class="vacio">Sin fichajes este mes.</div></div>';
       else {
@@ -583,6 +584,10 @@
     const d = e.target.closest('[data-dia]');
     if (d) { E.cId = E.trab; E.cFecha = d.getAttribute('data-dia'); return ir('corregir'); }
     if (e.target.id === 'imprimir') window.print();
+    if (e.target.id === 'csvTodo') {
+      const b = e.target; b.disabled = true;
+      api('datosTrabajador', {id: E.trab}).then(r => descargar(r.nombre, r.filas), er => b.insertAdjacentHTML('afterend', error(er))).then(() => { b.disabled = false; });
+    }
     if (e.target.id === 'csvMes' && E.mesDatos) {
       const m = E.mesDatos, f = [['Trabajador', 'Mes', 'Fecha', 'Entrada', 'Salida', 'Horas', 'Incidencia']];
       m.dias.forEach(d => d.tramos.forEach(x => f.push([m.nombre, m.mes, d.fecha, x.ini, x.fin, x.horas, x.incidencia])));
