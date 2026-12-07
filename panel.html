@@ -6,6 +6,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<script>
+  // Como página de la app (no dentro de Google): solo puede hablar con el programa de la empresa en Google. Si algún día se
+  // colara código ajeno, no podría mandar los datos a ningún otro sitio. Dentro de Google no se pone (Google pone las suyas).
+  if (!/(^|\.)googleusercontent\.com$|(^|\.)google\.com$/.test(location.hostname)) {
+    const m = document.createElement('meta');
+    m.httpEquiv = 'Content-Security-Policy';
+    m.content = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+      "connect-src https://script.google.com https://script.googleusercontent.com; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+    document.head.appendChild(m);
+  }
+</script>
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#1f5fa8">
 <meta name="mobile-web-app-capable" content="yes">
@@ -142,7 +153,13 @@
   const leerGuardado = () => { try { return JSON.parse(localStorage.getItem(GUARDA) || 'null') || {}; } catch (e) { return {}; } };
   const acceso = {s: HASH.get('s') || '', p: HASH.get('p') || ''};
   if (!EN_GOOGLE) {
-    if (acceso.s && acceso.p) { try { localStorage.setItem(GUARDA, JSON.stringify(acceso)); } catch (e) { /* sin almacenamiento: vale el enlace */ } }
+    if (acceso.s && acceso.p) {
+      try { localStorage.setItem(GUARDA, JSON.stringify(acceso)); } catch (e) { /* sin almacenamiento: vale el enlace */ }
+      // en el ordenador, la clave sale de la barra de direcciones (capturas, pantalla compartida, historial). En iPhone/iPad
+      // se deja: para instalar el panel como app, Safari guarda el enlace tal como está en la barra.
+      const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (!ios) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* nada */ } }
+    }
     else { const g = leerGuardado(); acceso.s = g.s || ''; acceso.p = g.p || ''; }
   }
   const CLAVE = EN_GOOGLE ? document.body.getAttribute('data-clave') : acceso.p;
@@ -180,8 +197,20 @@
     return p;
   }
   let PW = '';
+  // Quién de la empresa corrige: se pregunta una vez en cada dispositivo y va junto a la firma («… (panel web · Ana)»)
+  const QUIEN = 'panel_quien', ESCRIBE = {corregir: 1, anular: 1, resolver: 1};
+  function quienSoy() {
+    let q = '';
+    try { q = localStorage.getItem(QUIEN) || ''; } catch (e) { /* sin almacenamiento */ }
+    if (!q) {
+      q = (window.prompt('¿Quién eres? Tu nombre quedará junto a lo que corrijas (solo se pregunta una vez en este dispositivo).') || '').trim().slice(0, 40);
+      if (q) { try { localStorage.setItem(QUIEN, q); } catch (e) { /* vale para esta vez */ } }
+    }
+    return q;
+  }
   function llamar(accion, args) {
     if (PW) args = Object.assign({}, args, {pw: PW});
+    if (ESCRIBE[accion]) args = Object.assign({}, args, {quien: quienSoy()});
     if (EN_GOOGLE) {
       return new Promise((res, rej) => google.script.run
         .withSuccessHandler(r => (r && r.ok ? res(r) : rej(fallo(r))))
@@ -242,8 +271,8 @@
     const r = D.resumen, rev = D.revisar;
     let h = D.avisosPanel.map(t => '<div class="banda' + (/^❌|^⛔/.test(t) ? ' mala' : '') + '">' + esc(t) + '</div>').join('');
     h += '<div class="tarjetas">' +
-      '<div class="tarjeta"><b>' + r.dentro + ' de ' + r.activos + '</b><span>Trabajando ahora</span></div>' +
-      (rol === 'empresa' ? '<div class="tarjeta pulsable' + (D.avisosPendientes ? ' alerta' : '') + '" data-ir="avisos"><b>' + D.avisosPendientes + '</b><span>Avisos de olvido por resolver</span></div>' : '') +
+      '<div class="tarjeta"><b>' + esc(r.dentro) + ' de ' + esc(r.activos) + '</b><span>Trabajando ahora</span></div>' +
+      (rol === 'empresa' ? '<div class="tarjeta pulsable' + (D.avisosPendientes ? ' alerta' : '') + '" data-ir="avisos"><b>' + esc(D.avisosPendientes) + '</b><span>Avisos de olvido por resolver</span></div>' : '') +
       '<div class="tarjeta' + (r.revisar ? ' alerta' : '') + '"><b>' + r.revisar + '</b><span>Fichajes por revisar</span></div>' +
       '<div class="tarjeta"><b>' + hm(r.mes) + ' h</b><span>Horas de ' + esc(D.mesNombre) + ' (incluye a quien está dentro)</span></div></div>';
     if (rev.length) {
@@ -257,7 +286,7 @@
     else {
       h += '<div class="tabla"><table><thead><tr><th>Trabajador</th><th>Ahora</th><th class="num">Hoy</th><th class="num">Semana</th><th class="num">Mes</th><th>Último fichaje</th>' +
         (D.ubicacion ? '<th>Dónde</th>' : '') + '</tr></thead><tbody>' + D.filas.map(f =>
-        '<tr class="click" data-trab="' + f.id + '"><td><b>' + esc(f.nombre) + '</b>' + (f.revisar ? ' <span class="pastilla rev">' + f.revisar + ' por revisar</span>' : '') + '</td><td>' +
+        '<tr class="click" data-trab="' + esc(f.id) + '"><td><b>' + esc(f.nombre) + '</b>' + (f.revisar ? ' <span class="pastilla rev">' + esc(f.revisar) + ' por revisar</span>' : '') + '</td><td>' +
         (f.estado === 'dentro' ? '<span class="pastilla dentro">Dentro desde ' + esc(f.desde) + '</span>' :
          f.estado === 'olvido' ? '<span class="pastilla olvido">Sin salida desde ' + esc(f.desde) + '</span>' : '<span class="pastilla fuera">Fuera</span>') +
         '</td><td class="num">' + hm(f.hoy) + '</td><td class="num">' + hm(f.semana) + '</td><td class="num">' + hm(f.mes) + '</td><td>' + esc(f.ultimo) + '</td>' +
@@ -305,7 +334,7 @@
         m.dias.forEach(d => d.tramos.forEach((x, i) => {
           h += '<tr><td>' + (i === 0 ? '<b>' + esc(d.dia) + ' ' + dm(d.fecha) + '</b>' : '') + '</td><td>' + esc(x.ini) + '</td><td>' + (x.fin ? esc(x.fin) : '—') +
             '</td><td class="num">' + esc(x.horas) + '</td><td>' + (x.incidencia ? '<span class="pastilla rev">' + esc(x.incidencia) + '</span>' : '') + '</td>' +
-            (rol === 'empresa' ? '<td class="num noimprimir">' + (i === 0 ? '<button type="button" class="b" data-dia="' + d.fecha + '">Corregir</button>' : '') + '</td>' : '') + '</tr>';
+            (rol === 'empresa' ? '<td class="num noimprimir">' + (i === 0 ? '<button type="button" class="b" data-dia="' + esc(d.fecha) + '">Corregir</button>' : '') + '</td>' : '') + '</tr>';
         }));
         h += '</tbody><tfoot><tr><td colspan="3">Total del mes</td><td class="num">' + esc(m.total) + '</td><td' + (rol === 'empresa' ? ' colspan="2"' : '') + '></td></tr></tfoot></table></div>';
         h += '<h2>Horas por semana</h2><div class="tabla"><table><tbody>' + m.semanas.map(w =>
@@ -351,7 +380,7 @@
         $('cuenta').textContent = l.length + ' de ' + r.total + ' apuntes' + (r.truncado ? ' (se enseñan los ' + r.filas.length + ' más recientes; filtra por trabajador para ver el resto)' : '') +
           '. Los fichajes anulados siguen en el registro, tachados: nada se borra.';
         $('tablaReg').innerHTML = l.length ? '<table><thead><tr><th>N.º</th><th>Trabajador</th><th>Tipo</th><th>Hora del fichaje</th><th>Origen</th><th>Motivo / autor</th><th>Apuntado el</th></tr></thead><tbody>' +
-          l.map(f => '<tr class="' + (f.anulado ? 'anulado' : '') + '"><td>' + f.id + '</td><td>' + esc(f.nombre) + '</td><td>' + esc(f.tipo === 'anulacion' ? 'anulación del n.º ' + f.ref : f.tipo) + '</td><td>' + esc(f.cuando) +
+          l.map(f => '<tr class="' + (f.anulado ? 'anulado' : '') + '"><td>' + esc(f.id) + '</td><td>' + esc(f.nombre) + '</td><td>' + esc(f.tipo === 'anulacion' ? 'anulación del n.º ' + f.ref : f.tipo) + '</td><td>' + esc(f.cuando) +
             '</td><td>' + esc(f.origen) + (f.lugar ? '<br><span class="suave">' + esc(f.lugar) + '</span>' : '') + '</td><td>' + esc(f.motivo) + (f.autor ? '<br><span class="suave">' + esc(f.autor) + '</span>' : '') +
             '</td><td>' + esc(f.registrado) + '</td></tr>').join('') + '</tbody></table>' : '<div class="vacio">Nada que enseñar.</div>';
         $('csvReg').onclick = () => descargar('registro-' + E.regMes + '.csv', [['N.º', 'Trabajador', 'Tipo', 'Hora del fichaje', 'Origen', 'Motivo', 'Autor', 'Anula al n.º', 'Apuntado el', 'Lugar', 'Anulado']]
@@ -373,14 +402,14 @@
       const pend = r.avisos.filter(a => a.pendiente), hechos = r.avisos.filter(a => !a.pendiente);
       let h = '<h2>Esperan tu respuesta</h2>';
       if (!pend.length) h += '<div class="banda buena">✅ No hay avisos pendientes.</div>';
-      h += pend.map(a => '<div class="caja" data-aviso="' + esc(a.clave) + '"><div class="aviso-t">' + esc(a.nombre) + ' (n.º ' + a.trabajador + '): ' + (a.tipo === 'entrada' ? 'entrada' : 'salida') + ' del ' + esc(a.cuando) + '</div>' +
+      h += pend.map(a => '<div class="caja" data-aviso="' + esc(a.clave) + '"><div class="aviso-t">' + esc(a.nombre) + ' (n.º ' + esc(a.trabajador) + '): ' + (a.tipo === 'entrada' ? 'entrada' : 'salida') + ' del ' + esc(a.cuando) + '</div>' +
         '<div class="suave">Pedido el ' + esc(a.pedido) + (a.enGestor ? ' · ahora lo tiene tu gestor (puedes resolverlo tú igualmente)' : '') + '</div>' +
         '<p>«' + esc(a.motivo) + '»</p><div class="suave">Ese día tiene apuntado: ' + (a.dia.length ? a.dia.map(f => esc(f.hora) + ' ' + esc(f.tipo) + (f.anulado ? ' (anulado)' : '')).join(' · ') : 'nada') + '</div>' +
         '<div class="acciones"><button type="button" class="b ok" data-res="aprobar">Aprobar</button><input type="text" placeholder="Motivo (si lo rechazas, lo verá el trabajador)" maxlength="200" aria-label="Motivo"><button type="button" class="b mal" data-res="rechazar">Rechazar</button></div>' +
         '<div class="resultado"></div></div>').join('');
       h += '<h2>Resueltos en el último mes</h2>';
       h += hechos.length ? '<div class="tabla"><table><thead><tr><th>N.º</th><th>Trabajador</th><th>Qué</th><th>Resultado</th><th>Resuelto</th></tr></thead><tbody>' + hechos.map(a =>
-        '<tr><td>' + a.id + '</td><td>' + esc(a.nombre) + '</td><td>' + esc(a.tipo) + ' del ' + esc(a.cuando) + '</td><td>' + esc(a.estado) + '</td><td>' + esc(a.resuelto) + '<br><span class="suave">' + esc(a.por) + '</span></td></tr>').join('') + '</tbody></table></div>'
+        '<tr><td>' + esc(a.id) + '</td><td>' + esc(a.nombre) + '</td><td>' + esc(a.tipo) + ' del ' + esc(a.cuando) + '</td><td>' + esc(a.estado) + '</td><td>' + esc(a.resuelto) + '<br><span class="suave">' + esc(a.por) + '</span></td></tr>').join('') + '</tbody></table></div>'
         : '<div class="tabla"><div class="vacio">Ninguno.</div></div>';
       $('vista').innerHTML = h;
     } catch (e) { if (yo === cargaId) $('vista').innerHTML = error(e); }
@@ -417,7 +446,7 @@
         'No es para entrar desde la empresa: quien lo abre ficha como esa persona.</div>';
       if (!ENLACES.length) h += '<div class="tabla"><div class="vacio">Aún no hay trabajadores dados de alta.</div></div>';
       h += ENLACES.map((t, i) => '<div class="enl"><div class="ini" aria-hidden="true">' + esc(iniciales(t.nombre)) + '</div>' +
-        '<div class="quien"><b>' + esc(t.nombre) + '</b><span class="suave">n.º ' + t.id + '</span><br><code>' + esc(mascara(t.enlace)) + '</code></div>' +
+        '<div class="quien"><b>' + esc(t.nombre) + '</b><span class="suave">n.º ' + esc(t.id) + '</span><br><code>' + esc(mascara(t.enlace)) + '</code></div>' +
         '<div class="btns"><button type="button" class="b pri" data-copiar="' + i + '">Copiar enlace</button>' +
         '<button type="button" class="b" data-whatsapp="' + i + '">WhatsApp</button>' +
         '</div><button type="button" class="b suelto" data-abrir="' + i + '">🔒 Abrir como ' + (t.dni ? esc(t.dni) : 'este trabajador') + '…</button></div>').join('');
@@ -437,7 +466,7 @@
     } else if (window.confirm('Este enlace es de ' + t.nombre + ' y sirve para que ' + t.nombre.split(' ')[0] + ' fiche desde su móvil.\n\n' +
         'Ábrelo solo para comprobar que funciona; no ficharás nada a menos que pulses el botón de fichar. ¿Abrirlo?')) {
       uso('abrir');
-      window.open(t.enlace, '_blank', 'noopener');
+      window.open(t.enlace + '&n=1', '_blank', 'noopener');   // n=1: la app no se queda con este enlace en este dispositivo
     }
   });
 
@@ -463,7 +492,7 @@
       h += '<div class="caja"><h2 style="margin-top:0">Fichajes del ' + esc(E.cFecha.slice(8) + '/' + E.cFecha.slice(5, 7) + '/' + E.cFecha.slice(0, 4)) + '</h2>';
       h += r.fichajes.length ? '<div class="tabla"><table><tbody>' + r.fichajes.map(f =>
         '<tr class="' + (f.anulado ? 'anulado' : '') + '"><td><b>' + esc(f.hora) + '</b></td><td>' + esc(f.tipo) + '</td><td>' + esc(f.origen) + (f.motivo ? '<br><span class="suave">' + esc(f.motivo) + '</span>' : '') + '</td><td class="num">' +
-        (f.anulado ? '<span class="suave">anulado</span>' : '<button type="button" class="b mal" data-anular="' + f.id + '"' + (D.consulta ? ' disabled' : '') + '>Anular</button>') + '</td></tr>' +
+        (f.anulado ? '<span class="suave">anulado</span>' : '<button type="button" class="b mal" data-anular="' + esc(f.id) + '"' + (D.consulta ? ' disabled' : '') + '>Anular</button>') + '</td></tr>' +
         '<tr hidden data-motivo-de="' + f.id + '"><td colspan="4"><div class="acciones" style="margin:0"><input type="text" placeholder="Por qué se anula (obligatorio)" maxlength="200" aria-label="Motivo"><button type="button" class="b mal" data-confirmar="' + f.id + '">Anular este fichaje</button></div></td></tr>').join('') + '</tbody></table></div>'
         : '<div class="suave">Ese día no hay fichajes.</div>';
       h += '<p class="suave">Jornada: ' + (r.jornada.length ? esc(r.jornada.join(' · ')) : '—') + '</p></div>';
@@ -520,8 +549,8 @@
     const b = e.target; b.disabled = true; $('resInteg').innerHTML = '<p class="suave">Comprobando… puede tardar unos segundos.</p>';
     try {
       const r = await api('verificar');
-      $('resInteg').innerHTML = r.errores.length ? '<div class="banda mala"><b>❌ Algo no cuadra en el registro. No toques nada y avisa a quien lleva el programa:</b><br>' + r.errores.map(esc).join('<br>') + (r.masErrores ? '<br>… y ' + r.masErrores + ' más.' : '') + '</div>'
-        : '<div class="banda buena">✅ Todo en orden: los ' + r.total + ' apuntes del registro son los originales, nadie los ha modificado.</div>';
+      $('resInteg').innerHTML = r.errores.length ? '<div class="banda mala"><b>❌ Algo no cuadra en el registro. No toques nada y avisa a quien lleva el programa:</b><br>' + r.errores.map(esc).join('<br>') + (r.masErrores ? '<br>… y ' + esc(r.masErrores) + ' más.' : '') + '</div>'
+        : '<div class="banda buena">✅ Todo en orden: los ' + esc(r.total) + ' apuntes del registro son los originales, nadie los ha modificado.</div>';
     } catch (er) { $('resInteg').innerHTML = error(er); }
     b.disabled = false;
   });
@@ -532,7 +561,7 @@
     const b = e.target; b.disabled = true;
     try {
       const r = await api('huella', {n: $('nHuella').value.trim()});
-      $('resHuella').innerHTML = '<div class="msg">Huella del apunte n.º ' + r.n + ' (el registro tiene ' + r.apuntes + ' apuntes):<br><code style="word-break:break-all">' + esc(r.huella) + '</code></div>';
+      $('resHuella').innerHTML = '<div class="msg">Huella del apunte n.º ' + esc(r.n) + ' (el registro tiene ' + esc(r.apuntes) + ' apuntes):<br><code style="word-break:break-all">' + esc(r.huella) + '</code></div>';
     } catch (er) { $('resHuella').innerHTML = error(er); }
     b.disabled = false;
   });
@@ -596,7 +625,7 @@
     if (bi) { bi.hidden = !instalacion; bi.addEventListener('click', () => { if (instalacion) { instalacion.prompt(); instalacion = null; bi.hidden = true; } }); }
     el.querySelector('#btnSalir').addEventListener('click', () => {
       if (!window.confirm('Se borrará el acceso guardado en este dispositivo. Para volver a entrar necesitarás el enlace del panel. ¿Salir?')) return;
-      try { localStorage.removeItem(GUARDA); } catch (e) { /* nada */ }
+      try { localStorage.removeItem(GUARDA); localStorage.removeItem(QUIEN); } catch (e) { /* nada */ }
       try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* nada */ }
       MEMORIA.clear(); el.remove(); pedirEnlace('');
     });

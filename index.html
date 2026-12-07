@@ -7,6 +7,7 @@
 <title>Fichalisto</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src https://script.google.com https://*.google.com https://*.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -85,16 +86,24 @@
 <svg id="flecha" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11 3h2v13.2l4.6-4.6 1.4 1.4-7 7-7-7 1.4-1.4 4.6 4.6z"/></svg>
 <button id="reabrir">📲 Instalar la app</button>
 <script>
-  // Cada trabajador entra con su enlace personal: ?s=<implementación de Google>&t=<clave>.
+  // Cada trabajador entra con su enlace personal: #s=<implementación de Google>&t=<clave> (tras «#» la clave no sale del
+  // móvil hacia GitHub). Los enlaces antiguos con «?s=…&t=…» siguen valiendo.
   // Se guarda en el móvil para que la app abra siempre su página aunque se abra sin el enlace.
   const RE_S = /^AKfyc[\w-]{20,200}$/, RE_T = /^t[0-9a-f]{32}$/, GUARDADO = 'fichaje';
-  const q = new URLSearchParams(location.search);
-  let datos = {s: q.get('s'), t: q.get('t')};
+  const q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.slice(1));
+  const de = k => h.get(k) || q.get(k);
+  let datos = {s: de('s'), t: de('t')};
+  // n=1: lo abre la empresa desde su panel para comprobarlo; este dispositivo no se queda con el enlace del trabajador
+  const soloVer = de('n') === '1';
   const valido = d => d && RE_S.test(d.s || '') && RE_T.test(d.t || '');
   try {
-    if (valido(datos)) localStorage.setItem(GUARDADO, JSON.stringify(datos));
+    if (valido(datos)) { if (!soloVer) localStorage.setItem(GUARDADO, JSON.stringify(datos)); }
     else datos = JSON.parse(localStorage.getItem(GUARDADO) || 'null');
   } catch (e) { /* modo privado: funciona igual, solo que no se recuerda */ }
+  // enlace antiguo con «?»: en la barra pasa a «#» (al recargar o instalar la app, la clave ya no viaja a GitHub)
+  if (valido(datos) && q.get('t')) {
+    try { history.replaceState(null, '', location.pathname + '#s=' + datos.s + '&t=' + datos.t + (soloVer ? '&n=1' : '')); } catch (e) { /* sigue igual */ }
+  }
 
   const aviso = document.getElementById('aviso');
   if (valido(datos)) {
@@ -106,6 +115,10 @@
     // queda detrás de la página de Google: solo se ve si esta no llega a cargarse
     document.getElementById('directo').href = f.src;
     setTimeout(() => { document.getElementById('plan').hidden = false; }, 10000);
+    // sin conexión se dice claramente (si no, se quedaría en «Cargando…»); al volver la conexión, se recarga sola
+    if (navigator.onLine === false) aviso.textContent = 'Sin conexión. Conéctate a internet (datos o wifi) para fichar.';
+    addEventListener('offline', () => { aviso.textContent = 'Sin conexión. Conéctate a internet (datos o wifi) para fichar.'; });
+    addEventListener('online', () => location.reload());
   } else {
     aviso.textContent = 'Abre el enlace personal que te ha enviado la empresa (por WhatsApp). ' +
                         'Después, esta app recordará tu página.';
