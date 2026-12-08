@@ -724,9 +724,10 @@
   }
 
   // ───── Plantilla (solo empresa): altas, bajas y datos. Lo mismo que Fichaje ▸ Trabajadores en la hoja ─────
-  let PL = null, plMsg = '', plEdita = 0;
+  let PL = null, plMsg = '', plEdita = 0, plEnviando = false;
   async function vPlantilla() {
     const yo = ++cargaId;
+    if (plEnviando) { $('vista').innerHTML = '<div class="cargando">Guardando…</div>'; return; }
     if (!PL) $('vista').innerHTML = '<div class="cargando">Cargando…</div>';
     try {
       const r = PL || await api('plantilla');
@@ -736,22 +737,21 @@
   }
   const campo = (id, rot, valor, max) => '<div><label for="' + id + '">' + rot + '</label><input type="text" id="' + id + '" maxlength="' + max + '" value="' + esc(valor || '') + '" autocomplete="off"></div>';
   function pintarPlantilla() {
-    const r = PL, puede = r.pass, boton = (accion, id, texto, clase) => '<button type="button" class="b ' + (clase || '') + '" data-pl="' + accion + '" data-id="' + id + '">' + texto + '</button>';
+    const r = PL, boton = (accion, id, texto, clase) => '<button type="button" class="b ' + (clase || '') + '" data-pl="' + accion + '" data-id="' + id + '">' + texto + '</button>';
     let h = '<h2>Plantilla' + (r.maximo ? ' · ' + esc(r.activos) + ' de ' + esc(r.maximo) + ' del plan' : '') + '</h2>' + plMsg;
-    if (!puede) h += '<div class="banda">Para dar altas y bajas desde aquí, <b>pon antes una contraseña</b> en «Ajustes»: sin ella, cualquiera que tenga el enlace podría hacerlo. ' +
-      'Desde la hoja se sigue haciendo como siempre (Fichaje ▸ Trabajadores). <button type="button" class="b" data-ir="ajustes">Ir a Ajustes</button></div>';
-    else h += '<div class="banda">Cada cambio queda apuntado en «Actividad» y se avisa por correo.</div>';
-    if (puede && !r.consulta) h += '<form class="caja" id="fAlta"><h3 style="margin-top:0">Dar de alta</h3><div class="fila-form">' +
+    h += '<div class="banda">Cada cambio queda apuntado en «Actividad» y se avisa por correo.' + (r.pass ? '' :
+      ' El panel no tiene contraseña: quien tenga el enlace puede hacer estos cambios. <button type="button" class="b" data-ir="ajustes">Poner una</button>') + '</div>';
+    if (!r.consulta) h += '<form class="caja" id="fAlta"><h3 style="margin-top:0">Dar de alta</h3><div class="fila-form">' +
       campo('altaNombre', 'Nombre y apellidos', '', 120) + campo('altaDni', 'DNI o NIE (con la letra)', '', 20) +
       '<div><button type="submit" class="b pri">Dar de alta</button></div></div></form>';
     const orden = r.trabajadores.slice().sort((a, b) => b.activo - a.activo || a.id - b.id);
     if (!orden.length) h += '<div class="tabla"><div class="vacio">Aún no hay trabajadores dados de alta.</div></div>';
     h += orden.map(t => '<div class="enl"><div class="quien"><b>' + esc(t.nombre) + (t.activo ? '' : ' <span class="pastilla fuera">De baja</span>') + '</b>' +
       '<span class="suave">n.º ' + esc(t.id) + (t.dni ? ' · ' + esc(t.dni) : '') + (t.alta ? ' · alta el ' + esc(t.alta) : '') + '</span></div>' +
-      (puede ? '<div class="btns">' + (r.consulta ? '' : boton('editar', t.id, 'Corregir datos')) +
+      '<div class="btns">' + (r.consulta ? '' : boton('editar', t.id, 'Corregir datos')) +
         (t.activo ? (r.consulta ? '' : boton('trabEnlace', t.id, 'Enlace nuevo')) + boton('trabBaja', t.id, 'Dar de baja', 'mal')
-          : r.consulta ? '' : boton('trabVolver', t.id, 'Volver a dar de alta')) + '</div>' : '') +
-      (puede && plEdita === t.id ? '<form class="fila-form" id="fDatos" data-id="' + t.id + '" style="flex:0 0 100%">' + campo('edNombre', 'Nombre y apellidos', t.nombre, 120) +
+          : r.consulta ? '' : boton('trabVolver', t.id, 'Volver a dar de alta')) + '</div>' +
+      (plEdita === t.id ? '<form class="fila-form" id="fDatos" data-id="' + t.id + '" style="flex:0 0 100%">' + campo('edNombre', 'Nombre y apellidos', t.nombre, 120) +
         campo('edDni', 'DNI o NIE', t.dni, 20) + '<div><button type="submit" class="b pri">Guardar</button> ' + boton('dejar', t.id, 'Cancelar') + '</div></form>' : '') +
       '</div>').join('');
     $('vista').innerHTML = h;
@@ -769,6 +769,7 @@
     const v = $('vista'), escrito = {n: $('altaNombre') && $('altaNombre').value, d: $('altaDni') && $('altaDni').value};
     v.querySelectorAll('input, button').forEach(x => { x.disabled = true; });   // una petición cada vez: no se repite un alta
     let fallo = null;
+    plEnviando = true;
     try {
       PL = await api(accion, args);
       plEdita = 0;
@@ -777,7 +778,9 @@
       AJ = null; E.mesDatos = E.regDatos = null;
       api('inicio').then(d => { D = d; cabecera(); pestanas(); }, () => {});
     } catch (e) { fallo = e; plMsg = error(e); }
+    plEnviando = false;
     if (vista !== 'plantilla') return;
+    if (!PL) return vPlantilla();   // se salió y se volvió mientras se guardaba
     pintarPlantilla();
     if (fallo && accion === 'trabAlta' && $('altaNombre')) { $('altaNombre').value = escrito.n; $('altaDni').value = escrito.d; }
     window.scrollTo(0, 0);
