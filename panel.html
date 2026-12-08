@@ -198,7 +198,7 @@
   }
   let PW = '';
   // Quién de la empresa corrige: se pregunta una vez en cada dispositivo y va junto a la firma («… (panel web · Ana)»)
-  const QUIEN = 'panel_quien', ESCRIBE = {corregir: 1, anular: 1, resolver: 1, passGuardar: 1, passQuitar: 1, ubicacion: 1, lugarNuevo: 1, lugarQuitar: 1, modoFuera: 1, libreFuera: 1, trabAlta: 1, trabBaja: 1, trabVolver: 1, trabDatos: 1, trabEnlace: 1};
+  const QUIEN = 'panel_quien', ESCRIBE = {corregir: 1, anular: 1, resolver: 1, passGuardar: 1, passQuitar: 1, ubicacion: 1, lugarNuevo: 1, lugarQuitar: 1, modoFuera: 1, libreFuera: 1, lugarEditar: 1, trabAlta: 1, trabBaja: 1, trabVolver: 1, trabDatos: 1, trabEnlace: 1};
   function quienSoy() {
     let q = '';
     try { q = localStorage.getItem(QUIEN) || ''; } catch (e) { /* sin almacenamiento */ }
@@ -359,10 +359,31 @@
       h += '<div class="tabla"><table><thead><tr><th>Trabajador</th>' + r.meses.map(m => '<th class="num">' + esc(m.nombre) + '</th>').join('') + '<th class="num">Total</th></tr></thead><tbody>' +
         r.filas.map(f => '<tr><td><b>' + esc(f.nombre) + '</b></td>' + f.meses.map(x => '<td class="num">' + (x ? hm(x) : '—') + '</td>').join('') + '<td class="num"><b>' + hm(f.total) + '</b></td></tr>').join('') +
         '</tbody><tfoot><tr><td>Total</td>' + r.total.map(x => '<td class="num">' + hm(x) + '</td>').join('') + '<td class="num">' + hm(r.suma) + '</td></tr></tfoot></table></div>';
+      if (D.horasLugar) h += '<h2 style="margin-top:24px">Horas por lugar</h2><div id="porLugar"></div>';
       $('vista').innerHTML = h;
+      if (D.horasLugar) vPorLugar();
       $('csvHoras').addEventListener('click', () => descargar('horas-por-mes.csv',
         [['Trabajador'].concat(r.meses.map(m => m.nombre), ['Total'])].concat(r.filas.map(f => [f.nombre].concat(f.meses.map(hm), [hm(f.total)])), [['Total'].concat(r.total.map(hm), [hm(r.suma)])])));
     } catch (e) { if (yo === cargaId) $('vista').innerHTML = error(e); }
+  }
+
+  async function vPorLugar() {
+    if (!E.lugMes) E.lugMes = D.mes;
+    const mes = E.lugMes, caja = $('porLugar'), cab = '<div class="herramientas">' + selMes(mes, D.mes) +
+      '<span class="suave">Cada tramo cuenta en el lugar donde se fichó la entrada.</span><span class="espacio"></span><button type="button" class="b" id="csvLugar">Descargar para Excel</button></div>';
+    caja.innerHTML = cab + '<div class="cargando">Cargando…</div>';
+    try {
+      const r = await api('porLugar', {mes: mes});
+      if (!caja.isConnected || mes !== E.lugMes) return;
+      const suma = {};
+      r.filas.forEach(f => { suma[f.lugar] = (suma[f.lugar] || 0) + f.ms; });
+      let ant = null;
+      caja.innerHTML = cab + (r.filas.length ? '<div class="tabla"><table><thead><tr><th>Lugar</th><th>Trabajador</th><th class="num">Horas</th></tr></thead><tbody>' +
+        r.filas.map(f => { const nuevo = f.lugar !== ant; ant = f.lugar;
+          return '<tr><td>' + (nuevo ? '<b>' + esc(f.lugar) + '</b> <span class="suave">' + hm(suma[f.lugar]) + '</span>' : '') + '</td><td>' + esc(f.nombre) + '</td><td class="num">' + hm(f.ms) + '</td></tr>'; }).join('') +
+        '</tbody></table></div>' : '<div class="tabla"><div class="vacio">Ese mes no hay jornadas completas fichadas en ningún lugar.</div></div>');
+      $('csvLugar').onclick = () => descargar('horas-por-lugar-' + mes + '.csv', [['Lugar', 'N.º', 'Trabajador', 'Horas']].concat(r.filas.map(f => [f.lugar, f.id, f.nombre, hm(f.ms)])));
+    } catch (e) { if (caja.isConnected) caja.innerHTML = cab + error(e); }
   }
 
   // ───── Registro (todo lo apuntado) ─────
@@ -580,6 +601,7 @@
       const n = +m.getAttribute('data-mes');
       if (vista === 'trab') { E.mes = mesMas(E.mes, n); E.mesDatos = null; vTrab(); }
       else if (vista === 'reg') { E.regMes = mesMas(E.regMes, n); E.regDatos = null; vReg(); }
+      else if (m.closest('#porLugar')) { E.lugMes = mesMas(E.lugMes, n); vPorLugar(); }
       return;
     }
     const d = e.target.closest('[data-dia]');
@@ -599,7 +621,7 @@
 
   // ───── Ajustes (solo empresa): contraseña del panel, ubicación al fichar y lugares de trabajo ─────
   // Lo mismo que el menú de la hoja. Cada cambio queda en «Actividad» y le llega un correo al responsable.
-  let AJ = null, ajMsg = '';
+  let AJ = null, ajMsg = '', ajLugar = 0;
   const passCampo = (id, rot, auto) => '<label for="' + id + '">' + rot + '</label><input type="password" id="' + id + '" autocomplete="' + auto + '" maxlength="128" style="width:100%">';
   async function vAjustes() {
     const yo = ++cargaId;
@@ -637,7 +659,14 @@
         (r.ubicacion ? '.' : ' (cuando la ubicación esté activada).') + '</p>' +
         (r.lugares.length ? '<div class="tabla">' + r.lugares.map(l => '<div class="enl"><div class="quien"><b>' + esc(l.nombre) + '</b><span class="suave">n.º ' + esc(l.id) +
           ' · radio ' + esc(l.radio) + ' m · <a href="https://www.google.com/maps?q=' + encodeURIComponent(l.lat + ',' + l.lon) + '" target="_blank" rel="noopener noreferrer">ver en el mapa</a></span></div>' +
-          '<div class="btns"><button type="button" class="b mal" data-quitar-lugar="' + esc(l.id) + '">Quitar</button></div></div>').join('') + '</div>'
+          '<div class="btns"><button type="button" class="b" data-editar-lugar="' + esc(l.id) + '">Editar</button><button type="button" class="b mal" data-quitar-lugar="' + esc(l.id) + '">Quitar</button></div>' +
+          (ajLugar === l.id ? '<form id="fEdLugar" data-id="' + esc(l.id) + '" style="flex:0 0 100%">' +
+            '<label for="elNombre">Nombre</label><input type="text" id="elNombre" maxlength="60" value="' + esc(l.nombre) + '" required style="width:100%">' +
+            '<label for="elPunto">Posición (coordenadas o enlace de Google Maps)</label><input type="text" id="elPunto" maxlength="2000" autocomplete="off" value="' + esc(isFinite(l.lat) && l.lat !== null ? l.lat + ', ' + l.lon : '') + '" style="width:100%">' +
+            '<label for="elRadio">Radio en metros</label><input type="text" id="elRadio" inputmode="numeric" maxlength="5" value="' + esc(l.radio) + '" style="width:8em">' +
+            '<p class="suave">Lo ya fichado conserva el nombre que tenía el lugar ese día.</p>' +
+            '<p><button type="submit" class="b pri">Guardar</button> <button type="button" class="b" id="elDejar">Cancelar</button></p></form>' : '') +
+          '</div>').join('') + '</div>'
           : '<p>Aún no hay ninguno.</p>') +
         '<h4>Añadir un lugar</h4><form id="fAjLugar"><label for="ajNombre">Nombre (la oficina, la obra, el cliente…)</label><input type="text" id="ajNombre" maxlength="60" style="width:100%">' +
         '<label for="ajPunto">Dónde: enlace de Google Maps o las dos coordenadas (pulsación larga sobre el sitio en Maps)</label><input type="text" id="ajPunto" maxlength="2000" autocomplete="off" style="width:100%" placeholder="41.97476, 2.79012">' +
@@ -657,6 +686,12 @@
         (r.trabajadores.length ? r.trabajadores.map(t => '<label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:.95rem;margin:6px 0">' +
           '<input type="checkbox" data-libre="' + esc(t.id) + '"' + (t.libre ? ' checked' : '') + '> ' + esc(t.nombre) + ' <span class="suave">n.º ' + esc(t.id) + '</span></label>').join('')
           : '<p>Aún no hay trabajadores dados de alta.</p>') + '</div>';
+    } else if (r.soporte) {   // nivel Esencial: qué añade el Completo y a quién pedirlo (nada se activa desde aquí)
+      h += '<div class="caja"><h3 style="margin-top:0">Nivel Completo: ubicación y lugares de trabajo</h3><p>Tu plan es el Esencial. El nivel Completo añade:</p><ul>' +
+        '<li>Guardar dónde estaba el móvil <b>en el instante de fichar</b> (sin seguimiento; quien no dé permiso ficha igual).</li>' +
+        '<li>Lugares de trabajo con nombre, y las horas de cada mes por lugar.</li>' +
+        '<li>Marcar o avisar cuando alguien fiche fuera de ellos, sin impedirlo nunca.</li></ul>' +
+        '<p class="suave">Para pedirlo, escribe a <a href="mailto:' + esc(r.soporte) + '">' + esc(r.soporte) + '</a>. Los fichajes que ya tienes no cambian.</p></div>';
     }
     $('vista').innerHTML = h;
     const v = $('vista');
@@ -669,6 +704,7 @@
       catch (e) { ajMsg = error(e); }
       if (bien && accion === 'passGuardar') PW = args.nueva;   // antes de pintar: lo siguiente ya va con la nueva
       if (bien && accion === 'passQuitar') PW = '';
+      if (bien && accion === 'lugarEditar') ajLugar = 0;
       pintarAjustes(); window.scrollTo(0, 0);
       return bien;
     };
@@ -716,6 +752,15 @@
       const t = AJ.trabajadores.find(y => String(y.id) === x.getAttribute('data-libre'));
       if (t) hacer('libreFuera', {id: t.id, libre: x.checked}, t.nombre + (x.checked ? ' puede fichar desde cualquier sitio.' : ' ya no puede fichar desde cualquier sitio.'), x);
     }));
+    v.querySelectorAll('[data-editar-lugar]').forEach(b => b.addEventListener('click', () => {
+      ajLugar = +b.getAttribute('data-editar-lugar'); pintarAjustes();
+    }));
+    if ($('elDejar')) $('elDejar').addEventListener('click', () => { ajLugar = 0; pintarAjustes(); });
+    if ($('fEdLugar')) $('fEdLugar').addEventListener('submit', ev => {
+      ev.preventDefault();
+      const id = +ev.target.getAttribute('data-id'), n = $('elNombre').value;
+      hacer('lugarEditar', {id: id, nombre: n, punto: $('elPunto').value, radio: $('elRadio').value}, 'Lugar «' + n + '» guardado.', ev.submitter);
+    });
     v.querySelectorAll('[data-quitar-lugar]').forEach(b => b.addEventListener('click', () => {
       const l = AJ.lugares.find(x => String(x.id) === b.getAttribute('data-quitar-lugar'));
       if (l && window.confirm('«' + l.nombre + '» dejará de salir al fichar. Lo ya fichado allí se conserva. ¿Quitarlo?')) hacer('lugarQuitar', {id: l.id}, l.nombre + ' quitado.', b);
