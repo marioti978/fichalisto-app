@@ -781,6 +781,16 @@
     } catch (e) { if (yo === cargaId) $('vista').innerHTML = error(e); }
   }
   const campo = (id, rot, valor, max) => '<div><label for="' + id + '">' + rot + '</label><input type="text" id="' + id + '" maxlength="' + max + '" value="' + esc(valor || '') + '" autocomplete="off" required></div>';
+  // Pasaporte: plegado y secundario, solo para quien no tiene DNI ni NIE. Si la casilla del DNI/NIE tiene algo, manda ella.
+  const PAS = 'PASAPORTE ';
+  const pasaporte = (id, valor) => '<details style="flex:0 0 100%"' + (valor ? ' open' : '') + '><summary class="suave">¿No tiene DNI ni NIE?</summary>' +
+    '<label for="' + id + '">Número de pasaporte</label><input type="text" id="' + id + '" maxlength="18" value="' + esc(valor || '') + '" autocomplete="off"></details>';
+  const documento = (dni, pas) => $(dni).value.trim() || ($(pas).value.trim() ? PAS + $(pas).value.trim() : '');
+  const dniOPasaporte = (dni, pas) => {
+    if (!$(dni)) return;
+    const al = () => { $(dni).required = !$(pas).value.trim(); };
+    $(pas).addEventListener('input', al); al();
+  };
   function pintarPlantilla() {
     const r = PL, boton = (accion, id, texto, clase) => '<button type="button" class="b ' + (clase || '') + '" data-pl="' + accion + '" data-id="' + id + '">' + texto + '</button>';
     let h = '<h2>Plantilla' + (r.maximo ? ' · ' + esc(r.activos) + ' de ' + esc(r.maximo) + ' del plan' : '') + '</h2>' + plMsg;
@@ -788,7 +798,7 @@
       ' El panel no tiene contraseña: quien tenga el enlace puede hacer estos cambios. <button type="button" class="b" data-ir="ajustes">Poner una</button>') + '</div>';
     if (!r.consulta) h += '<form class="caja" id="fAlta"><h3 style="margin-top:0">Dar de alta</h3><div class="fila-form">' +
       campo('altaNombre', 'Nombre y apellidos', '', 120) + campo('altaDni', 'DNI o NIE (obligatorio, con la letra)', '', 20) +
-      '<div><button type="submit" class="b pri">Dar de alta</button></div></div></form>';
+      '<div><button type="submit" class="b pri">Dar de alta</button></div>' + pasaporte('altaPas', '') + '</div></form>';
     const sinDni = r.trabajadores.filter(t => t.activo && !t.dni).length;
     if (sinDni) h += '<div class="banda">Falta el DNI o NIE de ' + (sinDni === 1 ? 'una persona' : sinDni + ' personas') +
       ' en alta. Siguen fichando igual; complétalo con «Corregir datos».</div>';
@@ -800,21 +810,23 @@
         (t.activo ? (r.consulta ? '' : boton('trabEnlace', t.id, 'Enlace nuevo')) + boton('trabBaja', t.id, 'Dar de baja', 'mal')
           : r.consulta ? '' : boton('trabVolver', t.id, 'Volver a dar de alta')) + '</div>' +
       (plEdita === t.id ? '<form class="fila-form" id="fDatos" data-id="' + t.id + '" style="flex:0 0 100%">' + campo('edNombre', 'Nombre y apellidos', t.nombre, 120) +
-        campo('edDni', 'DNI o NIE', t.dni, 20) + '<div><button type="submit" class="b pri">Guardar</button> ' + boton('dejar', t.id, 'Cancelar') + '</div></form>' : '') +
+        campo('edDni', 'DNI o NIE', t.dni.indexOf(PAS) ? t.dni : '', 20) + '<div><button type="submit" class="b pri">Guardar</button> ' + boton('dejar', t.id, 'Cancelar') + '</div>' +
+        pasaporte('edPas', t.dni.indexOf(PAS) ? '' : t.dni.slice(PAS.length)) + '</form>' : '') +
       '</div>').join('');
     $('vista').innerHTML = h;
     plMsg = '';
+    dniOPasaporte('altaDni', 'altaPas'); dniOPasaporte('edDni', 'edPas');
     if ($('fAlta')) $('fAlta').addEventListener('submit', ev => {
       ev.preventDefault();
-      cambiarPlantilla('trabAlta', {nombre: $('altaNombre').value, dni: $('altaDni').value}, n => n + ' ya está de alta.', true);
+      cambiarPlantilla('trabAlta', {nombre: $('altaNombre').value, dni: documento('altaDni', 'altaPas')}, n => n + ' ya está de alta.', true);
     });
     if ($('fDatos')) $('fDatos').addEventListener('submit', ev => {
       ev.preventDefault();
-      cambiarPlantilla('trabDatos', {id: +ev.target.getAttribute('data-id'), nombre: $('edNombre').value, dni: $('edDni').value}, n => 'Datos de ' + n + ' corregidos.');
+      cambiarPlantilla('trabDatos', {id: +ev.target.getAttribute('data-id'), nombre: $('edNombre').value, dni: documento('edDni', 'edPas')}, n => 'Datos de ' + n + ' corregidos.');
     });
   }
   async function cambiarPlantilla(accion, args, bien, conEnlace) {
-    const v = $('vista'), escrito = {n: $('altaNombre') && $('altaNombre').value, d: $('altaDni') && $('altaDni').value};
+    const v = $('vista'), escrito = {n: $('altaNombre') && $('altaNombre').value, d: $('altaDni') && $('altaDni').value, p: $('altaPas') && $('altaPas').value};
     v.querySelectorAll('input, button').forEach(x => { x.disabled = true; });   // una petición cada vez: no se repite un alta
     let fallo = null;
     plEnviando = true;
@@ -830,7 +842,10 @@
     if (vista !== 'plantilla') return;
     if (!PL) return vPlantilla();   // se salió y se volvió mientras se guardaba
     pintarPlantilla();
-    if (fallo && accion === 'trabAlta' && $('altaNombre')) { $('altaNombre').value = escrito.n; $('altaDni').value = escrito.d; }
+    if (fallo && accion === 'trabAlta' && $('altaNombre')) {
+      $('altaNombre').value = escrito.n; $('altaDni').value = escrito.d; $('altaPas').value = escrito.p;
+      if (escrito.p) { $('altaPas').parentElement.open = true; $('altaDni').required = false; }
+    }
     window.scrollTo(0, 0);
   }
   $('vista').addEventListener('click', e => {
