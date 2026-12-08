@@ -191,14 +191,14 @@
     if (CON_MEMORIA[accion]) {
       MEMORIA.set(k, {t: Date.now(), p: p});
       p.catch(() => MEMORIA.delete(k));   // un error no se recuerda
-    } else if (accion === 'corregir' || accion === 'anular' || accion === 'resolver' || accion === 'inicio') {
+    } else if (accion === 'corregir' || accion === 'anular' || accion === 'resolver' || accion === 'inicio' || /^trab/.test(accion)) {
       p.then(() => MEMORIA.clear(), () => {});
     }
     return p;
   }
   let PW = '';
   // Quién de la empresa corrige: se pregunta una vez en cada dispositivo y va junto a la firma («… (panel web · Ana)»)
-  const QUIEN = 'panel_quien', ESCRIBE = {corregir: 1, anular: 1, resolver: 1, passGuardar: 1, passQuitar: 1, ubicacion: 1, lugarNuevo: 1, lugarQuitar: 1, modoFuera: 1, libreFuera: 1};
+  const QUIEN = 'panel_quien', ESCRIBE = {corregir: 1, anular: 1, resolver: 1, passGuardar: 1, passQuitar: 1, ubicacion: 1, lugarNuevo: 1, lugarQuitar: 1, modoFuera: 1, libreFuera: 1, trabAlta: 1, trabBaja: 1, trabVolver: 1, trabDatos: 1, trabEnlace: 1};
   function quienSoy() {
     let q = '';
     try { q = localStorage.getItem(QUIEN) || ''; } catch (e) { /* sin almacenamiento */ }
@@ -241,6 +241,7 @@
   function pestanas() {
     const l = [['hoy', 'Hoy'], ['trab', 'Por trabajador'], ['horas', 'Horas por mes'], ['reg', 'Registro']];
     if (rol === 'empresa') l.push(['avisos', 'Avisos'], ['corregir', 'Corregir'], ['enlaces', 'Enlaces'], ['ajustes', 'Ajustes']);
+    if (rol === 'empresa' && D.plantilla) l.splice(l.length - 2, 0, ['plantilla', 'Plantilla']);
     l.push(['integ', 'Garantía']);
     $('pestanas').innerHTML = l.map(([k, t]) => '<button type="button" role="tab" data-v="' + k + '" aria-selected="' + (vista === k) + '">' + t +
       (k === 'avisos' && D.avisosPendientes ? '<span class="n">' + D.avisosPendientes + '</span>' : '') + '</button>').join('');
@@ -248,14 +249,14 @@
   $('pestanas').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) ir(b.getAttribute('data-v')); });
   $('recargar').addEventListener('click', () => { refrescar(); });
 
-  function ir(v) { vista = v; pestanas(); pintar(); window.scrollTo(0, 0); }
+  function ir(v) { if (v === 'plantilla') { PL = null; plEdita = 0; } vista = v; pestanas(); pintar(); window.scrollTo(0, 0); }   // la plantilla, siempre recién leída
   function pintar() {
-    const f = {hoy: vHoy, trab: vTrab, horas: vHoras, reg: vReg, avisos: vAvisos, corregir: vCorregir, enlaces: vEnlaces, ajustes: vAjustes, integ: vInteg}[vista];
+    const f = {hoy: vHoy, trab: vTrab, horas: vHoras, reg: vReg, avisos: vAvisos, corregir: vCorregir, enlaces: vEnlaces, ajustes: vAjustes, integ: vInteg, plantilla: vPlantilla}[vista];
     f();
   }
   async function refrescar() {
     $('recargar').disabled = true;
-    try { D = await api('inicio'); rol = D.rol; cabecera(); pestanas(); E.mesDatos = E.regDatos = E.avisos = null; AJ = null; pintar(); }
+    try { D = await api('inicio'); rol = D.rol; cabecera(); pestanas(); E.mesDatos = E.regDatos = E.avisos = null; AJ = null; PL = null; pintar(); }
     catch (e) { $('vista').innerHTML = error(e); }
     $('recargar').disabled = false;
   }
@@ -721,6 +722,79 @@
     }));
     ajMsg = '';
   }
+
+  // ───── Plantilla (solo empresa): altas, bajas y datos. Lo mismo que Fichaje ▸ Trabajadores en la hoja ─────
+  let PL = null, plMsg = '', plEdita = 0;
+  async function vPlantilla() {
+    const yo = ++cargaId;
+    if (!PL) $('vista').innerHTML = '<div class="cargando">Cargando…</div>';
+    try {
+      const r = PL || await api('plantilla');
+      if (yo !== cargaId) return;
+      PL = r; pintarPlantilla();
+    } catch (e) { if (yo === cargaId) $('vista').innerHTML = error(e); }
+  }
+  const campo = (id, rot, valor, max) => '<div><label for="' + id + '">' + rot + '</label><input type="text" id="' + id + '" maxlength="' + max + '" value="' + esc(valor || '') + '" autocomplete="off"></div>';
+  function pintarPlantilla() {
+    const r = PL, puede = r.pass, boton = (accion, id, texto, clase) => '<button type="button" class="b ' + (clase || '') + '" data-pl="' + accion + '" data-id="' + id + '">' + texto + '</button>';
+    let h = '<h2>Plantilla' + (r.maximo ? ' · ' + esc(r.activos) + ' de ' + esc(r.maximo) + ' del plan' : '') + '</h2>' + plMsg;
+    if (!puede) h += '<div class="banda">Para dar altas y bajas desde aquí, <b>pon antes una contraseña</b> en «Ajustes»: sin ella, cualquiera que tenga el enlace podría hacerlo. ' +
+      'Desde la hoja se sigue haciendo como siempre (Fichaje ▸ Trabajadores). <button type="button" class="b" data-ir="ajustes">Ir a Ajustes</button></div>';
+    else h += '<div class="banda">Cada cambio queda apuntado en «Actividad» y se avisa por correo.</div>';
+    if (puede && !r.consulta) h += '<form class="caja" id="fAlta"><h3 style="margin-top:0">Dar de alta</h3><div class="fila-form">' +
+      campo('altaNombre', 'Nombre y apellidos', '', 120) + campo('altaDni', 'DNI o NIE (con la letra)', '', 20) +
+      '<div><button type="submit" class="b pri">Dar de alta</button></div></div></form>';
+    const orden = r.trabajadores.slice().sort((a, b) => b.activo - a.activo || a.id - b.id);
+    if (!orden.length) h += '<div class="tabla"><div class="vacio">Aún no hay trabajadores dados de alta.</div></div>';
+    h += orden.map(t => '<div class="enl"><div class="quien"><b>' + esc(t.nombre) + (t.activo ? '' : ' <span class="pastilla fuera">De baja</span>') + '</b>' +
+      '<span class="suave">n.º ' + esc(t.id) + (t.dni ? ' · ' + esc(t.dni) : '') + (t.alta ? ' · alta el ' + esc(t.alta) : '') + '</span></div>' +
+      (puede ? '<div class="btns">' + (r.consulta ? '' : boton('editar', t.id, 'Corregir datos')) +
+        (t.activo ? (r.consulta ? '' : boton('trabEnlace', t.id, 'Enlace nuevo')) + boton('trabBaja', t.id, 'Dar de baja', 'mal')
+          : r.consulta ? '' : boton('trabVolver', t.id, 'Volver a dar de alta')) + '</div>' : '') +
+      (puede && plEdita === t.id ? '<form class="fila-form" id="fDatos" data-id="' + t.id + '" style="flex:0 0 100%">' + campo('edNombre', 'Nombre y apellidos', t.nombre, 120) +
+        campo('edDni', 'DNI o NIE', t.dni, 20) + '<div><button type="submit" class="b pri">Guardar</button> ' + boton('dejar', t.id, 'Cancelar') + '</div></form>' : '') +
+      '</div>').join('');
+    $('vista').innerHTML = h;
+    plMsg = '';
+    if ($('fAlta')) $('fAlta').addEventListener('submit', ev => {
+      ev.preventDefault();
+      cambiarPlantilla('trabAlta', {nombre: $('altaNombre').value, dni: $('altaDni').value}, n => n + ' ya está de alta.', true);
+    });
+    if ($('fDatos')) $('fDatos').addEventListener('submit', ev => {
+      ev.preventDefault();
+      cambiarPlantilla('trabDatos', {id: +ev.target.getAttribute('data-id'), nombre: $('edNombre').value, dni: $('edDni').value}, n => 'Datos de ' + n + ' corregidos.');
+    });
+  }
+  async function cambiarPlantilla(accion, args, bien, conEnlace) {
+    const v = $('vista'), escrito = {n: $('altaNombre') && $('altaNombre').value, d: $('altaDni') && $('altaDni').value};
+    v.querySelectorAll('input, button').forEach(x => { x.disabled = true; });   // una petición cada vez: no se repite un alta
+    let fallo = null;
+    try {
+      PL = await api(accion, args);
+      plEdita = 0;
+      plMsg = '<div class="msg">✅ ' + esc(bien(PL.hecho.nombre)) + (conEnlace || accion === 'trabVolver' || accion === 'trabEnlace'
+        ? ' Mándale su enlace: <button type="button" class="b" data-ir="enlaces">Ir a Enlaces</button>' : '') + '</div>';
+      AJ = null; E.mesDatos = E.regDatos = null;
+      api('inicio').then(d => { D = d; cabecera(); pestanas(); }, () => {});
+    } catch (e) { fallo = e; plMsg = error(e); }
+    if (vista !== 'plantilla') return;
+    pintarPlantilla();
+    if (fallo && accion === 'trabAlta' && $('altaNombre')) { $('altaNombre').value = escrito.n; $('altaDni').value = escrito.d; }
+    window.scrollTo(0, 0);
+  }
+  $('vista').addEventListener('click', e => {
+    const b = e.target.closest('[data-pl]');
+    if (!b || !PL) return;
+    const accion = b.getAttribute('data-pl'), id = +b.getAttribute('data-id'), t = PL.trabajadores.find(x => x.id === id);
+    if (!t) return;
+    if (accion === 'editar') { plEdita = id; return pintarPlantilla(); }
+    if (accion === 'dejar') { plEdita = 0; return pintarPlantilla(); }
+    const preguntas = {trabBaja: t.nombre + ' dejará de poder fichar. Sus registros se conservan. ¿Dar de baja?',
+      trabEnlace: 'El enlace anterior de ' + t.nombre + ' dejará de funcionar. ¿Cambiarlo?',
+      trabVolver: t.nombre + ' volverá a poder fichar, con un enlace nuevo y su historial. ¿Dar de alta?'};
+    const hechos = {trabBaja: n => n + ' está de baja. Sus registros se conservan.', trabEnlace: n => 'Enlace nuevo de ' + n + '.', trabVolver: n => n + ' vuelve a estar de alta.'};
+    if (window.confirm(preguntas[accion])) cambiarPlantilla(accion, {id: id}, hechos[accion]);
+  });
 
   // ───── acceso desde el móvil/navegador: pegar el enlace, instalar como app y salir ─────
   function pedirEnlace(texto) {
