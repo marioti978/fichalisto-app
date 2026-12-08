@@ -121,6 +121,12 @@
   .pie ol { margin:10px 0 0; padding-left:22px; } .pie li { margin:4px 0; }
   .pie h3 { font-size:.95rem; margin:14px 0 4px; }
   .cargando { color:var(--suave); padding:30px 0; text-align:center; }
+  /* en el móvil las pestañas no caben: una flecha en el borde dice que hay más */
+  nav.antes::before, nav.mas::after { position:sticky; flex:none; align-self:stretch; display:flex; align-items:center; padding:0 9px;
+                                      background:var(--carta); color:var(--azul); font-size:1.5rem; line-height:1; pointer-events:none; }
+  nav.antes::before { content:'‹'; left:0; box-shadow:6px 0 8px var(--carta); }
+  nav.mas::after { content:'›'; right:0; margin-left:auto; box-shadow:-6px 0 8px var(--carta); }
+  @media (max-width:640px) { .tarjetas { grid-template-columns:1fr 1fr; gap:8px; } .tarjeta { padding:11px 13px; } .tarjeta b { font-size:1.5rem; } }
   @media (max-width:640px) { main { padding:14px 12px 50px; } .barra { padding:12px 12px 0; } th, td { padding:9px 10px; } }
   @media print {
     header .actual, nav, .herramientas, .acciones, .noimprimir { display:none !important; }
@@ -258,7 +264,25 @@
     l.push(['integ', 'Garantía']);
     $('pestanas').innerHTML = l.map(([k, t]) => '<button type="button" role="tab" data-v="' + k + '" aria-selected="' + (vista === k) + '">' + t +
       (k === 'avisos' && D.avisosPendientes ? '<span class="n">' + D.avisosPendientes + '</span>' : '') + '</button>').join('');
+    verElegida();
   }
+  function pistaPestanas() {
+    const n = $('pestanas');
+    n.classList.toggle('antes', n.scrollLeft > 4);
+    n.classList.toggle('mas', n.scrollLeft + n.clientWidth < n.scrollWidth - 4);
+  }
+  /** La pestaña elegida queda a la vista (sin mover la página). */
+  function verElegida() {
+    const n = $('pestanas'), b = n.querySelector('[aria-selected=true]');
+    n.classList.remove('antes', 'mas');
+    // dos veces: al aparecer las flechas, las pestañas se desplazan un poco
+    for (let i = 0; i < 2; i++) {
+      if (b && n.scrollWidth > n.clientWidth) n.scrollLeft = b.offsetLeft - n.offsetLeft - (n.clientWidth - b.offsetWidth) / 2;
+      pistaPestanas();
+    }
+  }
+  $('pestanas').addEventListener('scroll', pistaPestanas, {passive: true});
+  window.addEventListener('resize', pistaPestanas);
   $('pestanas').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) ir(b.getAttribute('data-v')); });
   $('recargar').addEventListener('click', () => { refrescar(); });
 
@@ -348,7 +372,7 @@
           (rol === 'empresa' ? '<th class="noimprimir"></th>' : '') + '</tr></thead><tbody>';
         m.dias.forEach(d => d.tramos.forEach((x, i) => {
           h += '<tr><td>' + (i === 0 ? '<b>' + esc(d.dia) + ' ' + dm(d.fecha) + '</b>' : '') + '</td><td>' + esc(x.ini) + '</td><td>' + (x.fin ? esc(x.fin) : '—') +
-            '</td><td class="num">' + esc(x.horas) + '</td><td>' + (x.incidencia ? '<span class="pastilla rev">' + esc(x.incidencia) + '</span>' : '') + '</td>' +
+            '</td><td class="num">' + esc(x.horas) + '</td><td>' + (x.incidencia ? '<span class="pastilla ' + (x.enCurso ? 'dentro' : 'rev') + '">' + esc(x.incidencia) + '</span>' : '') + '</td>' +
             (rol === 'empresa' ? '<td class="num noimprimir">' + (i === 0 ? '<button type="button" class="b" data-dia="' + esc(d.fecha) + '">Corregir</button>' : '') + '</td>' : '') + '</tr>';
         }));
         h += '</tbody><tfoot><tr><td colspan="3">Total del mes</td><td class="num">' + esc(m.total) + '</td><td' + (rol === 'empresa' ? ' colspan="2"' : '') + '></td></tr></tfoot></table></div>';
@@ -371,7 +395,7 @@
         '<button type="button" class="b" id="csvHoras">Descargar para Excel</button></div>';
       h += '<div class="tabla"><table><thead><tr><th>Trabajador</th>' + r.meses.map(m => '<th class="num">' + esc(m.nombre) + '</th>').join('') + '<th class="num">Total</th></tr></thead><tbody>' +
         r.filas.map(f => '<tr><td><b>' + esc(f.nombre) + '</b></td>' + f.meses.map(x => '<td class="num">' + (x ? hm(x) : '—') + '</td>').join('') + '<td class="num"><b>' + hm(f.total) + '</b></td></tr>').join('') +
-        '</tbody><tfoot><tr><td>Total</td>' + r.total.map(x => '<td class="num">' + hm(x) + '</td>').join('') + '<td class="num">' + hm(r.suma) + '</td></tr></tfoot></table></div>';
+        '</tbody><tfoot><tr><td>Total</td>' + r.total.map(x => '<td class="num">' + (x ? hm(x) : '—') + '</td>').join('') + '<td class="num">' + (r.suma ? hm(r.suma) : '—') + '</td></tr></tfoot></table></div>';
       if (D.horasLugar) h += '<h2 style="margin-top:24px">Horas por lugar</h2><div id="porLugar"></div>';
       $('vista').innerHTML = h;
       if (D.horasLugar) vPorLugar();
