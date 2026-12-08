@@ -208,7 +208,20 @@
     }
     return q;
   }
+  // Google a veces tarda mucho en contestar: a los 10 s se avisa y se ofrece reintentar; a los 90 s, lo que solo lee se da
+  // por perdido. Lo que escribe nunca se corta ni se repite solo: podría haberse guardado ya.
+  const AVISO_MS = 10000, TOPE_MS = 90000;
+  const SIN_RESPUESTA = 'Google no está respondiendo. Espera un momento y vuelve a intentarlo.';
   function llamar(accion, args) {
+    const p = enviar(accion, args);
+    if (ESCRIBE[accion] || accion === 'recuperar' || accion === 'restablecer') return p;
+    const reintentable = e => Object.assign(e, {reintentar: true});
+    return new Promise((res, rej) => {
+      const t = setTimeout(() => rej(reintentable(new Error(SIN_RESPUESTA))), TOPE_MS);
+      p.then(r => { clearTimeout(t); res(r); }, e => { clearTimeout(t); rej(e.message === SIN_RED ? reintentable(e) : e); });
+    });
+  }
+  function enviar(accion, args) {
     if (PW) args = Object.assign({}, args, {pw: PW});
     if (ESCRIBE[accion]) args = Object.assign({}, args, {quien: quienSoy()});
     if (EN_GOOGLE) {
@@ -226,7 +239,7 @@
       .then(r => r.json().catch(() => { throw new Error(SIN_RED); }), () => { throw new Error(SIN_RED); })
       .then(r => { if (r && r.ok) return r; throw fallo(r); });
   }
-  const error = e => '<div class="msg error">' + esc(e.message || e) + '</div>';
+  const error = e => '<div class="msg error">' + esc(e.message || e) + (e.reintentar ? ' <button type="button" class="b" data-reintentar>Reintentar</button>' : '') + '</div>';
 
   // ───── descarga CSV (Excel en español: separador «;» y BOM) ─────
   function descargar(nombre, filas) {
@@ -955,9 +968,29 @@
       } catch (e) { olvido(error(e), enviado); }
     });
   }
+  // un fallo que llega tarde, cuando un reintento ya ha cargado el panel, no tapa nada
+  const empezar = () => arrancar().then(() => { $('recargar').hidden = false; })
+    .catch(e => { if (D && e.reintentar) return; if (e.pedir) return pedirClave(''); $('vista').innerHTML = error(e); $('recargar').hidden = true; });
+  function reintentar() {
+    MEMORIA.clear();   // la petición que no contesta no se reaprovecha
+    E.mesDatos = E.regDatos = null;
+    if (D === null) { $('vista').innerHTML = '<div class="cargando">Cargando…</div>'; return empezar(); }
+    if (vista === 'hoy') return refrescar();
+    pintar();
+  }
+  $('vista').addEventListener('click', e => { if (e.target.closest('[data-reintentar]')) reintentar(); });
+  setInterval(() => document.querySelectorAll('.cargando').forEach(c => {
+    if (!c.dataset.desde) { c.dataset.desde = Date.now(); return; }
+    if (c.dataset.avisado || Date.now() - c.dataset.desde < AVISO_MS) return;
+    c.dataset.avisado = '1';
+    const guardando = /^Guardando/.test(c.textContent), espera = guardando || /^Entrando/.test(c.textContent), p = document.createElement('p');
+    p.textContent = 'Google está tardando más de lo normal.' + (guardando ? ' Espera: no cierres ni repitas el cambio.' : espera ? ' Espera un momento.' : ' ');
+    if (!espera) p.insertAdjacentHTML('beforeend', ' <button type="button" class="b" data-reintentar>Reintentar</button>');
+    c.appendChild(p);
+  }), 1000);
   if (!EN_GOOGLE && !PROGRAMA) { pedirEnlace(''); }
   else if (D === null) {
-    arrancar().catch(e => (e.pedir ? pedirClave('') : ($('vista').innerHTML = error(e), $('recargar').hidden = true)));
+    empezar();
   } else if (!D.ok && D.pedirClave) { pedirClave(''); }
   else if (!D.ok) { $('vista').innerHTML = '<div class="msg error">' + esc((D && D.texto) || 'No se ha podido cargar. Recarga la página.') + '</div>'; $('recargar').hidden = true; }
   else { cabecera(); pestanas(); pintar(); }
