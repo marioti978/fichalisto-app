@@ -7,7 +7,7 @@
 <title>Fichalisto</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src https://script.google.com https://*.google.com https://*.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self' https://script.google.com https://*.google.com https://*.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -110,10 +110,12 @@
     const f = document.createElement('iframe');
     f.title = 'Fichar';
     f.allow = 'clipboard-write; geolocation *';   // la ubicación solo se pide si la empresa la ha activado; «*» porque Google sirve la página desde otro dominio suyo
-    f.src = 'https://script.google.com/macros/s/' + datos.s + '/exec?t=' + datos.t;
+    // la página de fichar es de la app (fichar.html, copia de la del programa) y habla con Google sin cookies: funciona
+    // aunque el móvil tenga varias cuentas de Google. Si el programa aún es anterior, ella misma abre la de Google.
+    f.src = 'fichar.html#s=' + datos.s + '&t=' + datos.t;
     document.body.appendChild(f);
-    // queda detrás de la página de Google: solo se ve si esta no llega a cargarse
-    document.getElementById('directo').href = f.src;
+    // queda detrás de la página de fichar: solo se ve si esta no llega a cargarse
+    document.getElementById('directo').href = 'https://script.google.com/macros/s/' + datos.s + '/exec?t=' + datos.t;
     setTimeout(() => { document.getElementById('plan').hidden = false; }, 10000);
     // sin conexión se dice claramente (si no, se quedaría en «Cargando…»); al volver la conexión, se recarga sola
     if (navigator.onLine === false) aviso.textContent = 'Sin conexión. Conéctate a internet (datos o wifi) para fichar.';
