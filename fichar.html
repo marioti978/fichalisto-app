@@ -63,6 +63,11 @@
   #infoUbic h2 { font-size:1.05rem; margin:0 0 6px; }
   #infoUbic p { white-space:pre-line; font-size:.9rem; margin:0 0 10px; }
   #infoUbic small { display:block; color:var(--suave); font-size:.8rem; margin-top:8px; }
+  /* información sobre tus datos (art. 13 RGPD): arriba la primera vez, hasta «Entendido»; luego, en «Tus datos» */
+  #infoDatos { background:var(--carta); border:2px solid var(--verde); border-radius:14px; padding:14px 16px; margin-bottom:14px; }
+  #infoDatos h2 { font-size:1.05rem; margin:0 0 6px; }
+  #infoDatos p { white-space:pre-line; font-size:.9rem; margin:0 0 10px; }
+  #entendidoDatos { width:100%; padding:11px; border-radius:10px; border:0; background:var(--verde); color:#fff; font-weight:700; }
   #entendido { width:100%; padding:11px; border-radius:10px; border:0; background:var(--aviso); color:#fff; font-weight:700; }
   #avisos { margin-top:14px; font-size:.92rem; }
   #avisos div { padding:8px 12px; border-radius:10px; background:var(--carta); border:1px solid var(--linea); margin-bottom:6px; }
@@ -76,6 +81,11 @@
   <h1 id="nombre">Cargando…</h1>
   <div class="empresa" id="empresa"></div>
   <div id="contenido" style="display:none">
+    <section id="infoDatos" hidden aria-labelledby="infoDatosTit">
+      <h2 id="infoDatosTit">ℹ️ Tus datos en este registro</h2>
+      <p id="infoDatosTexto"></p>
+      <button type="button" id="entendidoDatos">Entendido</button>
+    </section>
     <section id="infoUbic" hidden aria-labelledby="infoUbicTit">
       <h2 id="infoUbicTit">📍 Antes de fichar: tu ubicación</h2>
       <p id="infoUbicTexto"></p>
@@ -94,6 +104,7 @@
     <div class="total" id="total"></div>
     <div id="avisos"></div>
     <button class="enlace" id="abrirOlvido" hidden>¿Olvidaste fichar? Avisa a la empresa</button>
+    <button class="enlace" id="verDatos" type="button" hidden>Tus datos: qué se guarda y para qué</button>
     <form id="olvido" hidden>
       <h2>Avisar de un olvido</h2>
       <p>La empresa lo revisará. Cuando lo apruebe, saldrá en tus fichajes.</p>
@@ -151,6 +162,23 @@
     return b;
   }
 
+  /** La información sobre sus datos: se enseña sola hasta que la persona pulsa «Entendido» (en este móvil) y siempre en «Tus datos». */
+  const LEIDO = 'fichaje-datos-leido';
+  const firma = t => { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return String(h); };
+  function pintarDatos(d) {
+    $('verDatos').hidden = !d.aviso;
+    if (!d.aviso) { $('infoDatos').hidden = true; return; }
+    $('infoDatosTexto').textContent = d.aviso;
+    let leido = '';
+    try { leido = localStorage.getItem(LEIDO) || ''; } catch (e) { /* modo privado: se enseña siempre */ }
+    if (leido !== firma(d.aviso)) $('infoDatos').hidden = false;
+  }
+  $('entendidoDatos').onclick = () => {
+    try { if (datos && datos.aviso) localStorage.setItem(LEIDO, firma(datos.aviso)); } catch (e) { /* da igual */ }
+    $('infoDatos').hidden = true;
+  };
+  $('verDatos').onclick = () => { $('infoDatos').hidden = false; $('infoDatos').scrollIntoView({block: 'nearest', behavior: 'smooth'}); };
+
   function pintar(d) {
     if (!d || !d.ok) { $('nombre').textContent = d ? d.texto : 'No se ha podido cargar. Recarga la página.'; return; }
     datos = d;
@@ -163,6 +191,7 @@
     // un solo botón: el que toca ahora (así no se puede fichar al revés por error). En pausa, ninguno.
     if (d.pausa) $('botones').replaceChildren(); else $('botones').replaceChildren(boton(d.dentro ? 'salida' : 'entrada', true));
     pintarLugares(d);
+    pintarDatos(d);
     $('mesActual').className = d.mes === d.mesActual ? 'activo' : '';
     $('mesAnterior').className = d.mes === d.mesAnterior ? 'activo' : '';
     const tabla = $('tabla');
