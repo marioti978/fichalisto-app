@@ -176,6 +176,8 @@
   $('entendidoDatos').onclick = () => {
     try { if (datos && datos.aviso) localStorage.setItem(LEIDO, firma(datos.aviso)); } catch (e) { /* da igual */ }
     $('infoDatos').hidden = true;
+    // constancia para la empresa (en su «Actividad»); si falla, no molesta: se apunta la próxima vez que pulse
+    try { llamar('leidoDatos', [CLAVE], () => {}, () => { try { localStorage.removeItem(LEIDO); } catch (e) { /* nada */ } }); } catch (e) { /* nada */ }
   };
   $('verDatos').onclick = () => { $('infoDatos').hidden = false; $('infoDatos').scrollIntoView({block: 'nearest', behavior: 'smooth'}); };
 
