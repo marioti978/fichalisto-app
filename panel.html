@@ -82,6 +82,7 @@
   button.b, a.b { padding:8px 14px; border-radius:10px; border:1px solid var(--linea); background:var(--carta); color:var(--texto);
                   cursor:pointer; text-decoration:none; display:inline-block; }
   button.b:hover { border-color:var(--azul); }
+  button.b[hidden], a.b[hidden] { display:none; }   /* «hidden» manda sobre el inline-block */
   button.b.pri, a.b.pri { background:var(--azul); border-color:var(--azul); color:#fff; font-weight:600; }
   button.b.ok { background:var(--verde); border-color:var(--verde); color:#fff; font-weight:600; }
   button.b.mal { color:var(--rojo); border-color:var(--rojo); }
@@ -135,6 +136,35 @@
   nav.mas::after { content:'›'; right:0; margin-left:auto; box-shadow:-6px 0 8px var(--carta); }
   @media (max-width:640px) { .tarjetas { grid-template-columns:1fr 1fr; gap:8px; } .tarjeta { padding:11px 13px; } .tarjeta b { font-size:1.5rem; } }
   @media (max-width:640px) { main { padding:14px 12px 50px; } .barra { padding:12px 12px 0; } th, td { padding:9px 10px; } }
+  /* ─── guía para instalar el panel (como en la app de fichar): tarjeta con pasos y flecha al botón del navegador ─── */
+  #guia { position:fixed; left:10px; right:10px; z-index:30; max-width:460px; margin:0 auto; bottom:calc(64px + env(safe-area-inset-bottom));
+          max-height:calc(100% - 90px); overflow:auto; background:var(--carta); border:1px solid var(--linea); border-radius:20px;
+          padding:16px 16px 12px; box-shadow:0 10px 40px rgba(0,0,0,.28); }
+  #guia[hidden] { display:none; }
+  #guia.arriba { bottom:auto; top:calc(64px + env(safe-area-inset-top)); }
+  #guia h2 { font-size:1.1rem; margin:0 0 2px; }
+  #guia .sub { color:var(--suave); font-size:.88rem; margin:0 0 12px; }
+  #guia ol { list-style:none; margin:0; padding:0; counter-reset:paso; }
+  #guia li { display:flex; align-items:center; gap:12px; padding:10px 0; border-top:1px solid var(--linea); counter-increment:paso; }
+  #guia li::before { content:counter(paso); flex:none; width:26px; height:26px; border-radius:50%; background:var(--azul);
+                     color:var(--carta); font-weight:700; font-size:.88rem; display:grid; place-items:center; }
+  #guia .ic { flex:none; width:46px; height:46px; border-radius:12px; background:var(--fondo); border:1px solid var(--linea);
+              display:grid; place-items:center; color:#0a84ff; font-size:1.2rem; font-weight:700; }
+  #guia .ic svg { width:26px; height:26px; }
+  #guia .ic.boton { width:auto; padding:0 10px; font-size:.95rem; }
+  #guia li b { display:block; font-size:.95rem; line-height:1.3; }
+  #guia li span { display:block; color:var(--suave); font-size:.84rem; line-height:1.3; }
+  #guia .botones { display:flex; gap:8px; margin-top:10px; }
+  #guia .botones .b { flex:1; white-space:nowrap; }
+  #guia .botones .b.pri { flex:1.6; }
+  #flecha { position:fixed; z-index:30; display:none; width:44px; height:44px; color:#0a84ff;
+            filter:drop-shadow(0 2px 4px rgba(0,0,0,.35)); animation:bote 1s ease-in-out infinite; }
+  #flecha.abajo-centro { left:calc(50% - 22px); bottom:calc(10px + env(safe-area-inset-bottom)); }
+  #flecha.abajo-derecha { right:14px; bottom:calc(10px + env(safe-area-inset-bottom)); }
+  #flecha.arriba-derecha { right:14px; top:calc(10px + env(safe-area-inset-top)); transform:rotate(180deg); animation-name:bote-arriba; }
+  @keyframes bote { 50% { transform:translateY(8px); } }
+  @keyframes bote-arriba { 0%,100% { transform:rotate(180deg); } 50% { transform:rotate(180deg) translateY(8px); } }
+  @media (prefers-reduced-motion: reduce) { #flecha { animation:none; } }
   @media print {
     header .actual, nav, .herramientas, .acciones, .noimprimir { display:none !important; }
     body { background:#fff; color:#000; } .tabla, .caja { border-color:#999; }
@@ -146,12 +176,19 @@
   <div class="barra">
     <div class="titulo">
       <h1 id="empresa">Registro de jornada</h1><span class="etiqueta" id="rol" hidden></span>
-      <div class="actual"><span id="actualizado"></span><button class="b" id="recargar" type="button">Actualizar</button></div>
+      <div class="actual"><span id="actualizado"></span><button class="b" id="instalar" type="button" hidden>📲 Instalar</button><button class="b" id="recargar" type="button">Actualizar</button></div>
     </div>
     <nav id="pestanas" role="tablist" aria-label="Secciones"></nav>
   </div>
 </header>
 <main id="vista"><div class="cargando">Cargando…</div></main>
+<div id="guia" class="noimprimir" role="dialog" aria-labelledby="guiaTitulo" hidden>
+  <h2 id="guiaTitulo">Instala el panel</h2>
+  <p class="sub" id="guiaSub"></p>
+  <ol id="guiaPasos"></ol>
+  <div class="botones" id="guiaBotones"></div>
+</div>
+<svg id="flecha" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11 3h2v13.2l4.6-4.6 1.4 1.4-7 7-7-7 1.4-1.4 4.6 4.6z"/></svg>
 
 <script>
 (function () {
@@ -298,7 +335,7 @@
     if (v === 'plantilla') { PL = null; plEdita = 0; }   // la plantilla, siempre recién leída
     const deFichar = vista === 'fichar' && v !== 'fichar';
     vista = v; pestanas(); window.scrollTo(0, 0);
-    if (deFichar) { MEMORIA.clear(); return refrescar(); }   // al volver de fichar, lo de hoy ya cuenta ese fichaje
+    if (deFichar) { MEMORIA.clear(); $('vista').innerHTML = '<div class="cargando">Cargando…</div>'; return refrescar(); }   // al volver de fichar, lo de hoy ya cuenta ese fichaje
     pintar();
   }
   function pintar() {
@@ -317,6 +354,7 @@
     r.className = 'etiqueta' + (rol === 'gestor' ? ' gestor' : '');
     $('actualizado').textContent = 'Actualizado el ' + D.actualizado;
     mudanza();
+    ofrecerInstalar();
   }
   // El panel se ha mudado a su propia dirección (fuera de la carpeta de la app de fichar): la página antigua lo dice
   function mudanza() {
@@ -1010,22 +1048,160 @@
       location.reload();
     });
   }
-  let instalacion = null;
-  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalacion = e; const b = document.getElementById('btnInstalar'); if (b) b.hidden = false; });
+  // ───── instalar el panel como app: tarjeta con los pasos de cada móvil y navegador (como en la app de fichar) ─────
+  const UA = navigator.userAgent;
+  const IPAD = /iPad/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const IOS = /iPhone|iPod/.test(UA) || IPAD, ANDROID = /Android/.test(UA);
+  const AJENA = /FBAN|FBAV|FB_IAB|Instagram|Line\/|GSA\/|LinkedInApp|Snapchat|TikTok|musical_ly|; wv\)/.test(UA);
+  const instalado = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const IC = {
+    compartir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4"/><path d="M8 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2"/></svg>',
+    anadir: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg>',
+    movil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>',
+    navegador: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z" fill="currentColor"/></svg>',
+    pantalla: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 8v5M9.5 10.5L12 13l2.5-2.5"/></svg>',
+  };
+  const paso = (ic, titulo, detalle, boton) => '<li><div class="ic' + (boton ? ' boton' : '') + '">' + ic + '</div><div><b>' + titulo + '</b>' +
+    (detalle ? '<span>' + detalle + '</span>' : '') + '</div></li>';
+  const FINAL = 'Ya tienes el icono azul «Panel» en la pantalla de inicio: entra siempre por ahí.';
+  const SUB = 'Así tendrás el icono «Panel» como cualquier otra app. Solo se hace una vez.';
+  let instalacion = null, flecha = '', ofrecido = false;
+  function botonG(texto, pri, accion) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'b' + (pri ? ' pri' : ''); b.textContent = texto; b.onclick = accion;
+    return b;
+  }
+  function verGuia(si) { $('guia').hidden = !si; $('flecha').style.display = si && flecha ? 'block' : 'none'; }
+  function guia(titulo, sub, pasos, dondeFlecha, extra) {
+    $('guiaTitulo').textContent = titulo; $('guiaSub').textContent = sub;
+    $('guiaPasos').innerHTML = pasos; $('guiaPasos').style.display = pasos ? '' : 'none';
+    flecha = dondeFlecha || '';
+    $('guia').classList.toggle('arriba', flecha.startsWith('arriba'));
+    if (flecha) $('flecha').setAttribute('class', flecha);
+    $('guiaBotones').replaceChildren(...(extra || []), botonG('Ahora no', false, () => {
+      verGuia(false); try { sessionStorage.setItem('panel_sin_ayuda', '1'); } catch (e) { /* nada */ }
+    }));
+  }
+  // la clave va en el enlace: copiarlo entero para abrirlo en otro navegador
+  const enlaceEntero = () => location.href.split('#')[0] + '#s=' + encodeURIComponent(PROGRAMA) + '&p=' + encodeURIComponent(CLAVE);
+  function copiarEnlace(navegador) {
+    const b = botonG('Copiar enlace', true, () => navigator.clipboard.writeText(enlaceEntero())
+      .then(() => { b.textContent = 'Copiado: pégalo en ' + navegador; }, () => {}));
+    return b;
+  }
+  function pasosIos() {
+    const chrome = /CriOS|EdgiOS/.test(UA), firefox = /FxiOS/.test(UA);
+    const safari26 = +((UA.match(/Version\/(\d+)/) || [])[1] || 0) >= 26;
+    const lista = paso(IC.anadir, 'Toca «Añadir a pantalla de inicio»', 'Si no lo ves, desliza la lista hacia arriba.');
+    const listo = paso('Añadir', 'Toca «Añadir»', 'Arriba a la derecha. ' + FINAL, true);
+    const titulo = IPAD ? 'Pon el panel en tu iPad' : 'Pon el panel en tu iPhone';
+    if (AJENA) return guia('Primero, ábrelo en Safari o Chrome', 'Desde aquí no se puede instalar.',
+      paso('⋯', 'Toca el menú ⋯ de esta pantalla', 'Suele estar arriba o abajo a la derecha.') +
+      paso(IC.navegador, 'Toca «Abrir en Safari»', 'O «Abrir en Chrome» o «Abrir en el navegador». Allí verás los pasos para instalarlo.'), '', [copiarEnlace('Safari o Chrome')]);
+    if (chrome) return guia(titulo, SUB, paso(IC.compartir, 'Toca el botón Compartir', 'Arriba a la derecha, en la barra de la dirección.') + lista + listo, 'arriba-derecha');
+    if (firefox) return guia(titulo, SUB, paso('≡', 'Toca el menú ≡', 'Abajo a la derecha.') + paso(IC.compartir, 'Toca «Compartir»') + lista + listo, 'abajo-derecha');
+    if (IPAD) return guia(titulo, SUB, paso(IC.compartir, 'Toca el botón Compartir', 'Arriba a la derecha de Safari.') + lista + listo, 'arriba-derecha');
+    if (safari26) return guia(titulo, SUB, paso('⋯', 'Toca el botón ⋯', 'Abajo a la derecha de Safari.') + paso(IC.compartir, 'Toca «Compartir»') + lista +
+      paso('Añadir', 'Deja activado «Abrir como app web» y toca «Añadir»', FINAL, true), 'abajo-derecha');
+    guia(titulo, SUB, paso(IC.compartir, 'Toca el botón Compartir', 'Abajo, en el centro de la barra de Safari.') + lista + listo, 'abajo-centro');
+  }
+  // Android sin botón «Instalar» (o si no ha funcionado): «Añadir a pantalla de inicio» desde el menú de cada navegador
+  function pasosAndroidAMano() {
+    const titulo = 'Pon el panel en tu móvil';
+    if (AJENA) return guia('Primero, ábrelo en Chrome', 'Desde aquí no se puede instalar.',
+      paso('⋮', 'Toca el menú ⋮ de esta pantalla', 'Arriba a la derecha.') +
+      paso(IC.navegador, 'Toca «Abrir en Chrome»', 'O «Abrir en el navegador». Allí verás los pasos para instalarlo.'), 'arriba-derecha', [copiarEnlace('Chrome')]);
+    if (/SamsungBrowser/.test(UA)) return guia(titulo, SUB,
+      paso('≡', 'Toca el menú ≡', 'Abajo a la derecha.') + paso(IC.anadir, 'Toca «Añadir página a»', 'Si no lo ves, desliza el menú hacia arriba.') +
+      paso(IC.movil, 'Elige «Pantalla de inicio»') + paso('Añadir', 'Toca «Añadir»', FINAL, true), 'abajo-derecha');
+    if (/MiuiBrowser|XiaoMi/.test(UA)) return guia(titulo, SUB,
+      paso('≡', 'Toca el menú', 'Abajo a la derecha (≡ o ⋮).') + paso(IC.anadir, 'Toca «Añadir a» y elige «Pantalla de inicio»', 'O «Añadir a pantalla de inicio».') +
+      paso('Añadir', 'Toca «Añadir»', 'Si no aparece el icono: Ajustes ▸ Aplicaciones ▸ Navegador ▸ Permisos ▸ activa «Accesos directos en pantalla de inicio». O ábrelo con Chrome.', true), 'abajo-derecha');
+    if (/HuaweiBrowser|HiBrowser/.test(UA)) return guia(titulo, SUB,
+      paso('≡', 'Toca el menú ≡', 'Abajo a la derecha.') + paso(IC.anadir, 'Toca «Añadir a» y elige «Pantalla de inicio»', 'O «Añadir acceso directo».') +
+      paso('Añadir', 'Toca «Añadir»', FINAL, true), 'abajo-derecha');
+    if (/Firefox/.test(UA)) return guia(titulo, SUB,
+      paso('⋮', 'Toca el menú ⋮', 'Abajo o arriba a la derecha.') + paso(IC.anadir, 'Toca «Añadir a pantalla de inicio»', 'O «Instalar».') +
+      paso('Añadir', 'Toca «Añadir»', FINAL, true), '');
+    if (/EdgA/.test(UA)) return guia(titulo, SUB,
+      paso('⋯', 'Toca el menú ⋯', 'Abajo, en el centro.') + paso(IC.anadir, 'Toca «Añadir al teléfono»', 'O «Añadir a pantalla de inicio».') +
+      paso('Añadir', 'Toca «Instalar» o «Añadir»', FINAL, true), 'abajo-centro');
+    guia(titulo, SUB,   // Chrome y el resto
+      paso('⋮', 'Toca el menú ⋮', 'Arriba a la derecha (abajo, si tienes la barra de direcciones abajo).') +
+      paso(IC.anadir, 'Toca «Instalar aplicación»', 'O «Añadir a pantalla de inicio». Si no lo ves, desliza el menú hacia abajo.') +
+      paso('Añadir', 'Toca «Instalar» o «Añadir»', 'Si te pregunta, elige «Añadir automáticamente». ' + FINAL, true), 'arriba-derecha');
+  }
+  // en el ordenador (web): Chrome y Edge lo instalan como programa; Safari lo pone en el Dock; Firefox no instala: marcador
+  function pasosOrdenador() {
+    const titulo = 'Pon el panel en tu ordenador', sub = 'Se abrirá en su propia ventana, con su icono, como un programa más. Solo se hace una vez.';
+    const mac = /Mac/.test(UA), atajo = mac ? '⌘+D' : 'Ctrl+D';
+    if (/Firefox/.test(UA)) return guia('Guarda el panel en marcadores', 'Firefox no instala páginas como programa; con un marcador lo tienes a un clic.',
+      paso('★', 'Pulsa ' + atajo, 'O la estrella de la barra de direcciones.', true) +
+      paso(IC.navegador, '¿Lo quieres como programa?', 'Ábrelo en Chrome o Edge (con «Copiar enlace») y allí pulsa «Instalar».'), '', [copiarEnlace('Chrome o Edge')]);
+    if (/Edg\//.test(UA)) return guia(titulo, sub,
+      paso('⋯', 'Abre el menú ⋯', 'Arriba a la derecha.') + paso(IC.anadir, 'Toca «Aplicaciones» ▸ «Instalar este sitio como aplicación»') +
+      paso('Instalar', 'Pulsa «Instalar»', 'Lo tendrás en el menú Inicio y puedes anclarlo a la barra de tareas.', true), '');
+    if (/Chrome\//.test(UA)) return guia(titulo, sub,
+      paso(IC.pantalla, 'Pulsa el icono de instalar', 'A la derecha de la barra de direcciones (una pantalla con una flecha).') +
+      paso('⋮', '¿No lo ves? Menú ⋮', '«Transmitir, guardar y compartir» ▸ «Instalar página como aplicación».') +
+      paso('Instalar', 'Pulsa «Instalar»', mac ? 'Lo tendrás en Aplicaciones y en el Launchpad.' : 'Lo tendrás en el menú Inicio y puedes anclarlo a la barra de tareas.', true), '');
+    if (mac) return guia(titulo, sub,
+      paso('Archivo', 'En Safari, menú «Archivo»', 'Arriba, en la barra del Mac.', true) + paso(IC.anadir, 'Elige «Añadir al Dock»') +
+      paso('Añadir', 'Pulsa «Añadir»', 'Lo tendrás en el Dock, como cualquier otra app.', true), '');
+    guia('Guarda el panel en marcadores', 'Este navegador no instala páginas como programa.',
+      paso('★', 'Pulsa ' + atajo, 'O la estrella de la barra de direcciones.', true), '', [copiarEnlace('Chrome o Edge')]);
+  }
+  function pasosAndroidBoton() {
+    guia('Instala el panel', 'Tendrás el icono «Panel» en la pantalla de inicio, como cualquier otra app.', '', '', [
+      botonG('Instalar', true, async () => {
+        if (!instalacion) return ANDROID ? pasosAndroidAMano() : pasosOrdenador();
+        instalacion.prompt();
+        const r = await instalacion.userChoice;
+        instalacion = null;
+        if (r.outcome === 'accepted') verGuia(false); else (ANDROID ? pasosAndroidAMano() : pasosOrdenador());   // si se echa atrás: la otra forma
+      }),
+      botonG('Otra forma', false, () => (ANDROID ? pasosAndroidAMano() : pasosOrdenador())),
+    ]);
+  }
+  function abrirGuia() {
+    const m = $('mudanza');
+    if (m) guia('Instálalo desde la dirección nueva', 'El panel se ha mudado: ábrelo allí y verás los pasos para instalarlo. Después borra este icono.', '', '',
+      [botonG('Abrir el panel nuevo', true, () => m.querySelector('a').click())]);
+    else if (IOS) pasosIos();
+    else if (instalacion && !AJENA) pasosAndroidBoton();
+    else if (ANDROID) pasosAndroidAMano();
+    else pasosOrdenador();
+    verGuia(true);
+  }
+  // se puede instalar: página de la app (no Google), no instalada ya y en su dirección (la antigua solo dice dónde está la nueva)
+  const puedeInstalar = () => !EN_GOOGLE && !!PROGRAMA && !instalado() && !$('mudanza');
+  function ofrecerInstalar() {
+    $('instalar').hidden = !puedeInstalar();
+    if (ofrecido || !puedeInstalar()) return;
+    ofrecido = true;
+    let sin = false; try { sin = !!sessionStorage.getItem('panel_sin_ayuda'); } catch (e) { /* nada */ }
+    // en el móvil sale sola (tras 2,5 s: Android tarda en ofrecer «Instalar»); en el ordenador, con el botón «📲 Instalar»
+    if (!sin && (IOS || ANDROID)) setTimeout(() => { if (puedeInstalar() && $('guia').hidden) abrirGuia(); }, 2500);
+  }
+  $('instalar').addEventListener('click', abrirGuia);
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault(); instalacion = e;
+    if (!$('guia').hidden && !IOS && !AJENA) pasosAndroidBoton();   // ya se veían los pasos a mano: mejor el botón
+  });
+  window.addEventListener('appinstalled', () => { verGuia(false); $('instalar').hidden = true; });
   function pie() {
     if (EN_GOOGLE || !PROGRAMA) return;
     const el = document.createElement('div');
     el.className = 'pie noimprimir';
     const ya = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
     el.innerHTML = '<details>' + '<summary>📲 ' + (ya ? 'Este dispositivo' : 'Instalar el panel como app') + '</summary>' +
-      (ya ? '' : '<h3>iPhone / iPad (Safari o Chrome)</h3><ol><li>Abre el enlace del panel en <b>Safari</b> o en <b>Chrome</b>.</li><li>Pulsa <b>Compartir</b> (el cuadrado con la flecha): en Safari, en la barra de abajo (o en el menú <b>⋯</b>); en Chrome, arriba a la derecha, junto a la dirección.</li><li>Elige <b>Añadir a pantalla de inicio</b> y pulsa <b>Añadir</b>.</li></ol>' +
-        '<h3>Android (Chrome)</h3><p><button type="button" class="b pri" id="btnInstalar" hidden>Instalar el panel</button></p><ol><li>Menú <b>⋮</b> de Chrome.</li><li><b>Instalar aplicación</b> (o «Añadir a pantalla de inicio»).</li></ol>') +
+      (ya ? '' : '<p>Paso a paso para tu móvil (Android o iPhone) o tu ordenador:</p><p><button type="button" class="b pri" id="btnPasos">📲 Ver cómo instalarlo</button></p>') +
       '<p class="suave">Si tú también fichas, puedes hacerlo desde la pestaña «Fichar» del panel, sin otra app.</p>' +
       '<h3>Quitar el acceso</h3><p class="suave">«Salir» borra la clave guardada en este dispositivo. En iPhone, el icono de pantalla de inicio lleva el enlace: bórralo también.</p>' +
       '<p><button type="button" class="b mal" id="btnSalir">Salir de este dispositivo</button></p></details>';
     document.body.appendChild(el);
-    const bi = el.querySelector('#btnInstalar');
-    if (bi) { bi.hidden = !instalacion; bi.addEventListener('click', () => { if (instalacion) { instalacion.prompt(); instalacion = null; bi.hidden = true; } }); }
+    const bp = el.querySelector('#btnPasos');
+    if (bp) bp.addEventListener('click', abrirGuia);
     el.querySelector('#btnSalir').addEventListener('click', () => {
       if (!window.confirm('Se borrará el acceso guardado en este dispositivo. Para volver a entrar necesitarás el enlace del panel. ¿Salir?')) return;
       try { localStorage.removeItem(GUARDA); localStorage.removeItem(QUIEN); localStorage.removeItem(MI_FICHAJE); } catch (e) { /* nada */ }
