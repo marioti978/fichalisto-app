@@ -13,7 +13,7 @@
     const m = document.createElement('meta');
     m.httpEquiv = 'Content-Security-Policy';
     m.content = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-      "connect-src https://script.google.com https://script.googleusercontent.com; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+      "connect-src https://script.google.com https://script.googleusercontent.com; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
     document.head.appendChild(m);
   }
 </script>
@@ -115,6 +115,13 @@
   .enl button.b.suelto { flex:0 0 100%; text-align:left; border-color:transparent; background:none; color:var(--rojo); font-size:.85rem; padding:8px 10px; }
   .enl button.b.suelto:hover { text-decoration:underline; border-color:transparent; }
   @media (max-width:640px) { .enl .btns { width:100%; } .enl .btns .b { flex:1; } }
+  /* Fichar desde el panel: la página de fichar de la app, dentro */
+  .fquien { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 10px; }
+  .fquien .espacio { flex:1; }
+  iframe.fichar { display:block; width:100%; max-width:560px; margin:0 auto; height:max(560px, calc(100dvh - 190px)); border:1px solid var(--linea);
+                  border-radius:14px; background:var(--carta); }
+  .soy { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:8px; margin-top:10px; }
+  .soy button.b { text-align:left; padding:12px 14px; }
   .pie { max-width:1100px; margin:0 auto; padding:0 20px 50px; }
   .pie details { background:var(--carta); border:1px solid var(--linea); border-radius:14px; padding:12px 16px; }
   .pie summary { cursor:pointer; font-weight:600; }
@@ -260,6 +267,7 @@
   function pestanas() {
     const l = [['hoy', 'Hoy'], ['trab', 'Por trabajador'], ['horas', 'Horas por mes'], ['reg', 'Registro']];
     if (rol === 'empresa') l.push(['avisos', 'Avisos'], ['corregir', 'Corregir'], ['enlaces', 'Enlaces'], ['ajustes', 'Ajustes']);
+    if (rol === 'empresa' && !EN_GOOGLE) l.unshift(['fichar', 'Fichar']);   // quien lleva el panel ficha aquí, sin otra app
     if (rol === 'empresa' && D.plantilla) l.splice(l.length - 2, 0, ['plantilla', 'Plantilla']);
     l.push(['integ', 'Garantía']);
     $('pestanas').innerHTML = l.map(([k, t]) => '<button type="button" role="tab" data-v="' + k + '" aria-selected="' + (vista === k) + '">' + t +
@@ -286,9 +294,15 @@
   $('pestanas').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (b) ir(b.getAttribute('data-v')); });
   $('recargar').addEventListener('click', () => { refrescar(); });
 
-  function ir(v) { if (v === 'plantilla') { PL = null; plEdita = 0; } vista = v; pestanas(); pintar(); window.scrollTo(0, 0); }   // la plantilla, siempre recién leída
+  function ir(v) {
+    if (v === 'plantilla') { PL = null; plEdita = 0; }   // la plantilla, siempre recién leída
+    const deFichar = vista === 'fichar' && v !== 'fichar';
+    vista = v; pestanas(); window.scrollTo(0, 0);
+    if (deFichar) { MEMORIA.clear(); return refrescar(); }   // al volver de fichar, lo de hoy ya cuenta ese fichaje
+    pintar();
+  }
   function pintar() {
-    const f = {hoy: vHoy, trab: vTrab, horas: vHoras, reg: vReg, avisos: vAvisos, corregir: vCorregir, enlaces: vEnlaces, ajustes: vAjustes, integ: vInteg, plantilla: vPlantilla}[vista];
+    const f = {hoy: vHoy, trab: vTrab, horas: vHoras, reg: vReg, avisos: vAvisos, corregir: vCorregir, enlaces: vEnlaces, fichar: vFichar, ajustes: vAjustes, integ: vInteg, plantilla: vPlantilla}[vista];
     f();
   }
   async function refrescar() {
@@ -541,6 +555,63 @@
       uso('abrir');
       window.open(t.enlace + '&n=1', '_blank', 'noopener');   // n=1: la app no se queda con este enlace en este dispositivo
     }
+  });
+
+  // ───── Fichar (solo empresa y desde la app) ─────
+  // Quien lleva el panel y también ficha lo hace aquí, con una sola app. Con la app de fichar y la del panel instaladas a la
+  // vez, Android puede abrir una por la otra (comparten carpeta), así que la de fichar sobra. Dentro va la misma página de
+  // fichar de la app (fichar.html, sin cookies) con el enlace de esa persona. Quién es se elige una vez en cada dispositivo.
+  const MI_FICHAJE = 'panel_fichar';
+  const claveDe = enlace => (String(enlace || '').match(/[#?&]t=(t[0-9a-f]{32})(?:&|$)/) || [])[1] || '';
+  const leerJson = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+  const miFichaje = () => { const m = leerJson(MI_FICHAJE); return m && m.s === PROGRAMA && /^t[0-9a-f]{32}$/.test(m.t || '') ? m : null; };
+  let FICHAN = [];
+  async function vFichar() {
+    const yo = ++cargaId;
+    $('vista').innerHTML = '<div class="cargando">Cargando…</div>';
+    try {
+      const r = await api('enlaces');
+      if (yo !== cargaId) return;
+      ENLACES = r.enlaces;
+      FICHAN = ENLACES.map(t => ({id: t.id, nombre: t.nombre, t: claveDe(t.enlace)})).filter(t => t.t);
+      const m = miFichaje(), quien = m && FICHAN.find(t => t.t === m.t);
+      if (quien) return pintarFichar(quien);
+      if (m) { try { localStorage.removeItem(MI_FICHAJE); } catch (e) { /* nada */ } }
+      // si este dispositivo ya tenía la app de fichar con un enlace, se propone (sin darlo por bueno: podría ser de otro)
+      const f = leerJson('fichaje'), suyo = f && f.s === PROGRAMA && FICHAN.find(t => t.t === f.t);
+      elegirFichar(m ? 'Tu enlace de fichar ha cambiado (enlace nuevo o baja). Elige de nuevo quién eres.' : '', suyo);
+    } catch (e) { if (yo === cargaId) $('vista').innerHTML = error(e); }
+  }
+  function elegirFichar(texto, sugerido) {
+    let h = '<div class="caja" style="max-width:720px"><h2 style="margin-top:0">Fichar desde el panel</h2>' +
+      (texto ? '<div class="msg error">' + esc(texto) + '</div>' : '') +
+      '<p>Si tú también fichas, hazlo aquí y no necesitas la app de fichar. Elige quién eres: solo se pregunta una vez en este dispositivo.</p>' +
+      '<p class="suave">Lo que fiches aquí cuenta como fichaje de esa persona. Elige solo tu nombre.</p>';
+    if (sugerido) h += '<div class="banda buena">Este dispositivo ya tiene el enlace de fichar de <b>' + esc(sugerido.nombre) + '</b>. ' +
+      '<button type="button" class="b ok" data-soy="' + FICHAN.indexOf(sugerido) + '">Soy ' + esc(sugerido.nombre.split(' ')[0]) + '</button></div>';
+    h += FICHAN.length ? '<div class="soy">' + FICHAN.map((t, i) => '<button type="button" class="b" data-soy="' + i + '"><b>' + esc(t.nombre) +
+      '</b> <span class="suave">n.º ' + esc(t.id) + '</span></button>').join('') + '</div>'
+      : '<div class="vacio">Aún no hay trabajadores dados de alta.</div>';
+    $('vista').innerHTML = h + '</div>';
+  }
+  function pintarFichar(t) {
+    $('vista').innerHTML = '<div class="fquien noimprimir"><span>Fichando como <b>' + esc(t.nombre) + '</b> <span class="suave">n.º ' + esc(t.id) + '</span></span>' +
+      '<span class="espacio"></span><button type="button" class="b" data-fichar-cambiar>No soy yo</button></div>' +
+      '<iframe class="fichar" title="Fichar" allow="geolocation; clipboard-write" src="fichar.html#s=' + encodeURIComponent(PROGRAMA) + '&t=' + t.t + '"></iframe>' +
+      '<p class="suave" style="text-align:center">¿Tienes también la app «Fichaje» en este móvil? Quítala: con las dos, el móvil puede abrir una en lugar de la otra.</p>';
+  }
+  $('vista').addEventListener('click', e => {
+    const b = e.target.closest('[data-soy],[data-fichar-cambiar]');
+    if (!b) return;
+    if (b.hasAttribute('data-fichar-cambiar')) {
+      try { localStorage.removeItem(MI_FICHAJE); } catch (e2) { /* nada */ }
+      return elegirFichar('', null);
+    }
+    const t = FICHAN[+b.getAttribute('data-soy')];
+    if (!t || !window.confirm('Vas a fichar como ' + t.nombre + ' en este dispositivo.\n\nLo que fiches aquí cuenta como fichaje de ' +
+      t.nombre.split(' ')[0] + '. ¿Eres tú?')) return;
+    try { localStorage.setItem(MI_FICHAJE, JSON.stringify({s: PROGRAMA, t: t.t, id: t.id, nombre: t.nombre})); } catch (e2) { /* vale para esta vez */ }
+    pintarFichar(t);
   });
 
   // ───── Corregir (solo empresa) ─────
@@ -939,6 +1010,7 @@
     el.innerHTML = '<details>' + '<summary>📲 ' + (ya ? 'Este dispositivo' : 'Instalar el panel como app') + '</summary>' +
       (ya ? '' : '<h3>iPhone / iPad (Safari o Chrome)</h3><ol><li>Abre el enlace del panel en <b>Safari</b> o en <b>Chrome</b>.</li><li>Pulsa <b>Compartir</b> (el cuadrado con la flecha): en Safari, en la barra de abajo (o en el menú <b>⋯</b>); en Chrome, arriba a la derecha, junto a la dirección.</li><li>Elige <b>Añadir a pantalla de inicio</b> y pulsa <b>Añadir</b>.</li></ol>' +
         '<h3>Android (Chrome)</h3><p><button type="button" class="b pri" id="btnInstalar" hidden>Instalar el panel</button></p><ol><li>Menú <b>⋮</b> de Chrome.</li><li><b>Instalar aplicación</b> (o «Añadir a pantalla de inicio»).</li></ol>') +
+      '<p class="suave">Si tú también fichas, no instales además la app de fichar: ficha desde la pestaña «Fichar» del panel.</p>' +
       '<h3>Quitar el acceso</h3><p class="suave">«Salir» borra la clave guardada en este dispositivo. En iPhone, el icono de pantalla de inicio lleva el enlace: bórralo también.</p>' +
       '<p><button type="button" class="b mal" id="btnSalir">Salir de este dispositivo</button></p></details>';
     document.body.appendChild(el);
@@ -946,7 +1018,7 @@
     if (bi) { bi.hidden = !instalacion; bi.addEventListener('click', () => { if (instalacion) { instalacion.prompt(); instalacion = null; bi.hidden = true; } }); }
     el.querySelector('#btnSalir').addEventListener('click', () => {
       if (!window.confirm('Se borrará el acceso guardado en este dispositivo. Para volver a entrar necesitarás el enlace del panel. ¿Salir?')) return;
-      try { localStorage.removeItem(GUARDA); localStorage.removeItem(QUIEN); } catch (e) { /* nada */ }
+      try { localStorage.removeItem(GUARDA); localStorage.removeItem(QUIEN); localStorage.removeItem(MI_FICHAJE); } catch (e) { /* nada */ }
       try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* nada */ }
       MEMORIA.clear(); el.remove(); pedirEnlace('');
     });
@@ -954,7 +1026,9 @@
   if (!EN_GOOGLE && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});  // para poder instalarla como app
 
   // ───── arranque ─────
-  const arrancar = () => api('inicio').then(r => { D = r; rol = r.rol; cabecera(); pestanas(); pintar(); setTimeout(() => api('horas').catch(() => {}), 1500);
+  const arrancar = () => api('inicio').then(r => { D = r; rol = r.rol;
+    if (rol === 'empresa' && !EN_GOOGLE && miFichaje() && vista === 'hoy') vista = 'fichar';   // quien ficha desde aquí entra directo a fichar
+    cabecera(); pestanas(); pintar(); setTimeout(() => api('horas').catch(() => {}), 1500);
     if (rol === 'empresa') setTimeout(() => api('enlaces').catch(() => {}), 3000); });
   function pedirClave(texto) {
     $('recargar').hidden = true; $('pestanas').innerHTML = '';
